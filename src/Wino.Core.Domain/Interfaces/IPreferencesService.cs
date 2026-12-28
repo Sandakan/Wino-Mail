@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using Wino.Core.Domain.Enums;
@@ -791,6 +791,24 @@ public interface IPreferencesService : INotifyPropertyChanged
     /// Setting: Preferred target language code for AI summarize actions.
     /// </summary>
     string AiSummarizeLanguageCode { get; set; }
+
+    /// <summary>Setting: Whether BYOK AI is enabled for Wino Intelligence features.</summary>
+    bool ByokAiEnabled { get; set; }
+
+    /// <summary>Setting: Selected BYOK AI provider.</summary>
+    ByokAiProviderType ByokAiProvider { get; set; }
+
+    /// <summary>Setting: Model ID used for fast BYOK tasks (Mail Flow, translation, assistant).</summary>
+    string ByokAiFastModel { get; set; }
+
+    /// <summary>Setting: Model ID used for quality BYOK tasks (summarize, draft rewrite).</summary>
+    string ByokAiQualityModel { get; set; }
+
+    /// <summary>Setting: Maximum BYOK requests allowed per minute for pacing background Mail Flow.</summary>
+    int ByokAiRequestsPerMinuteLimit { get; set; }
+
+    /// <summary>Setting: Maximum concurrent BYOK Mail Flow chains.</summary>
+    int ByokAiMaxConcurrency { get; set; }
 
     #endregion
 

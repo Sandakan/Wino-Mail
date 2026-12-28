@@ -30,7 +30,8 @@ public sealed class IntelligenceSetupService(
     IMessenger messenger,
     IMailSynchronizationRangeService? rangeService = null,
     IMailFlowProcessor? mailFlow = null,
-    IPlatformCapabilities? capabilities = null) : IIntelligenceSetupService
+    IPlatformCapabilities? capabilities = null,
+    IByokAiService? byokAi = null) : IIntelligenceSetupService
 {
     private static readonly Serilog.ILogger Logger = Serilog.Log.ForContext<IntelligenceSetupService>();
 
@@ -232,6 +233,9 @@ public sealed class IntelligenceSetupService(
         var messageCount = startDateUtc is { } startDate && remoteFolderIds.Count > 0
             ? (await GetOlderMessageIdsAsync(accountId, remoteFolderIds, startDate, cancellationToken).ConfigureAwait(false)).Count
             : 0;
+        if (byokAi?.IsConfigured == true)
+            return new IntelligenceSetupEstimate(messageCount, 0, 0, 0);
+
         var estimate = await GetFlowEstimateAsync(refreshQuota, cancellationToken).ConfigureAwait(false);
 
         return new IntelligenceSetupEstimate(

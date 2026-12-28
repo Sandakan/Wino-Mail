@@ -76,6 +76,7 @@ public sealed class BriefingOpenItemsService : IBriefingOpenItemsService, IMailF
     private readonly IServiceProvider _services;
     private readonly IWinoAccountIntelligenceSnapshotService? _entitlement;
     private readonly IPlatformCapabilities? _capabilities;
+    private readonly IByokAiService? _byokAi;
     private readonly MailContentProcessor _contentProcessor = new();
 
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -108,7 +109,8 @@ public sealed class BriefingOpenItemsService : IBriefingOpenItemsService, IMailF
         IMessenger messenger,
         IServiceProvider services,
         IWinoAccountIntelligenceSnapshotService? entitlement = null,
-        IPlatformCapabilities? capabilities = null)
+        IPlatformCapabilities? capabilities = null,
+        IByokAiService? byokAi = null)
     {
         _store = store;
         _database = database;
@@ -124,6 +126,7 @@ public sealed class BriefingOpenItemsService : IBriefingOpenItemsService, IMailF
         _services = services;
         _entitlement = entitlement;
         _capabilities = capabilities;
+        _byokAi = byokAi;
     }
 
     /// <summary>The panel shows the items while the hidden switch is on; the mail flow runs either way.</summary>
@@ -151,6 +154,12 @@ public sealed class BriefingOpenItemsService : IBriefingOpenItemsService, IMailF
                 _ = ((BriefingOpenItemsService)recipient).ReloadAsync();
         });
         _messenger.Register<WinoIntelligenceEntitlementChanged>(this, static (recipient, _) =>
+        {
+            var service = (BriefingOpenItemsService)recipient;
+            service._quotaUntilUtc = DateTime.MinValue;
+            service.Wake();
+        });
+        _messenger.Register<ByokAiSettingsChangedMessage>(this, static (recipient, _) =>
         {
             var service = (BriefingOpenItemsService)recipient;
             service._quotaUntilUtc = DateTime.MinValue;
@@ -871,6 +880,9 @@ public sealed class BriefingOpenItemsService : IBriefingOpenItemsService, IMailF
 
     private async Task<bool> CanSubmitAsync(CancellationToken cancellationToken)
     {
+        if (_byokAi?.IsConfigured == true)
+            return true;
+
         if (_entitlement is null)
             return false;
 
@@ -993,16 +1005,24 @@ public sealed class BriefingOpenItemsService : IBriefingOpenItemsService, IMailF
 
         Guid winoUserId;
         Guid mailboxId;
-        try
+        if (_byokAi?.IsConfigured == true)
         {
-            var winoAccount = await _database.Connection.Table<WinoAccount>().FirstOrDefaultAsync().ConfigureAwait(false)
-                ?? throw new InvalidOperationException("A Wino account is required for the mail flow.");
-            winoUserId = winoAccount.Id;
-            mailboxId = await GetMailboxIdAsync(account.Id, winoUserId, cancellationToken).ConfigureAwait(false);
+            winoUserId = Wino.Core.Domain.Models.Ai.ByokAiConstants.SyntheticWinoAccountId;
+            mailboxId = account.Id;
         }
-        catch (InvalidOperationException)
+        else
         {
-            return IdleWait;
+            try
+            {
+                var winoAccount = await _database.Connection.Table<WinoAccount>().FirstOrDefaultAsync().ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("A Wino account is required for the mail flow.");
+                winoUserId = winoAccount.Id;
+                mailboxId = await GetMailboxIdAsync(account.Id, winoUserId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                return IdleWait;
+            }
         }
 
         var run = new BatchRun();

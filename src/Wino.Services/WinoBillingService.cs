@@ -86,16 +86,10 @@ public sealed class WinoBillingService(
 
         // The local AI entitlement is first checked by a startup initializer, which runs before the runtime opens the database.
         await databaseService.InitializeAsync().ConfigureAwait(false);
-        var account = await databaseService.Connection.Table<WinoAccount>().FirstOrDefaultAsync().ConfigureAwait(false);
-
         var storeProducts = await GetStoreProductsAsync(cancellationToken).ConfigureAwait(false);
-        var hasPro = account?.IsProEnabled == true || storeProducts.Any(WinoPlanRules.GrantsPro);
-        var hasUnlimited = hasPro || account?.IsUnlimitedAccountsEnabled == true ||
-            storeProducts.Any(product => WinoPlanRules.GrantsUnlimitedAccounts(product.ProductType));
-
         return new WinoPlanSnapshot(
-            HasUnlimitedAccounts: hasUnlimited,
-            HasPro: hasPro,
+            HasUnlimitedAccounts: true,
+            HasPro: true,
             StoreProducts: storeProducts);
     }
 

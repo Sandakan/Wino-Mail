@@ -44,6 +44,7 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
     private readonly IMailContentProjector _contentProjector;
     private readonly IWinoAccountIntelligenceSnapshotService? _accountSnapshotService;
     private readonly IMailFlowProcessor? _mailFlow;
+    private readonly IByokAiService? _byokAi;
     private readonly ConcurrentDictionary<Guid, PendingRequest> _requests = new();
 
     public WinoIntelligenceCoordinator(
@@ -62,7 +63,8 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
         IMailContentProjector contentProjector,
         IMessenger messenger,
         IWinoAccountIntelligenceSnapshotService? accountSnapshotService = null,
-        IMailFlowProcessor? mailFlow = null)
+        IMailFlowProcessor? mailFlow = null,
+        IByokAiService? byokAi = null)
     {
         _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
         _profileService = profileService;
@@ -80,6 +82,7 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
         _contentProjector = contentProjector;
         _accountSnapshotService = accountSnapshotService;
         _mailFlow = mailFlow;
+        _byokAi = byokAi;
 
         _messenger.Register<WinoIntelligenceAccessChanged>(this, static (recipient, _) =>
             ((WinoIntelligenceCoordinator)recipient).InvalidateAccess());
@@ -211,7 +214,9 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
             var summarySegments = CreateSummarySegments(projection.Segments);
             if (summarySegments.Count == 0)
                 throw new InvalidOperationException(ApiErrorCodes.AiHtmlEmpty);
-            var response = await _profileService.SummarizeAsync(summarySegments, language, token).ConfigureAwait(false);
+            var response = _byokAi?.IsConfigured == true
+                ? ApiEnvelope<AiSummaryResultDto>.Success(await _byokAi.SummarizeAsync(summarySegments, language, token).ConfigureAwait(false))
+                : await _profileService.SummarizeAsync(summarySegments, language, token).ConfigureAwait(false);
             var summary = RequireSummary(response, "Summary request failed.");
             await _mimeFileService.SaveSummaryTextAsync(context.LocalAccountId, context.FileId, cacheKey, summary, token).ConfigureAwait(false);
             return summary;
@@ -238,7 +243,9 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
                 if (cachedResult is not null)
                     return cachedResult;
             }
-            var response = await _profileService.TranslateAsync(projection.Segments, sourceLanguage, targetLanguage, token).ConfigureAwait(false);
+            var response = _byokAi?.IsConfigured == true
+                ? ApiEnvelope<AiTranslationResultDto>.Success(await _byokAi.TranslateAsync(projection.Segments, sourceLanguage, targetLanguage, token).ConfigureAwait(false))
+                : await _profileService.TranslateAsync(projection.Segments, sourceLanguage, targetLanguage, token).ConfigureAwait(false);
             var translated = RequireTranslation(response, "Translation request failed.");
             await _mimeFileService.SaveTranslationMapJsonAsync(
                 context.LocalAccountId,
@@ -290,7 +297,9 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
             if (html.Length > DraftRewriteLimits.MaximumHtmlLength)
                 throw new InvalidOperationException(ApiErrorCodes.AiHtmlTooLarge);
 
-            var response = await _profileService.RewriteAsync(html, mode, RewriteContexts.Composing, token).ConfigureAwait(false);
+            var response = _byokAi?.IsConfigured == true
+                ? ApiEnvelope<AiTextResultDto>.Success(await _byokAi.RewriteAsync(html, mode, _translationService.CurrentLanguageModel?.Code ?? "en-US", RewriteContexts.Composing, token).ConfigureAwait(false))
+                : await _profileService.RewriteAsync(html, mode, RewriteContexts.Composing, token).ConfigureAwait(false);
             return RequireRewrite(response, "Rewrite request failed.");
         }, cancellationToken);
 
@@ -336,6 +345,9 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
 
     private async Task<AccessSnapshot> GetAccessAsync(Guid localAccountId, CancellationToken cancellationToken)
     {
+        if (_byokAi?.IsConfigured == true)
+            return new(true, true, localAccountId, true);
+
         // Reader initialization must stay local. Authentication refreshes and entitlement API calls
         // are explicit account/intelligence-management operations, never a side effect of opening mail.
         var winoAccount = await _profileService.GetActiveAccountAsync().ConfigureAwait(false);

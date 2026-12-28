@@ -1,10 +1,11 @@
-﻿<viewsAbstract:AppPreferencesPageAbstract
+<viewsAbstract:AppPreferencesPageAbstract
     x:Class="Wino.Mail.WinUI.Views.Settings.AppPreferencesPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:coreControls="using:Wino.Mail.WinUI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:aiModels="using:Wino.Core.Domain.Models.Ai"
     xmlns:domain="using:Wino.Core.Domain"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:translations="using:Wino.Core.Domain.Models.Translations"
@@ -129,6 +130,127 @@
                 IsEnabled="{x:Bind ViewModel.CanChangeLocalAi, Mode=OneWay}"
                 IsOn="{x:Bind ViewModel.PreferencesService.IsLocalAiEnabled, Mode=TwoWay}" />
         </controls:SettingsCard>
+
+        <controls:SettingsExpander
+            AutomationProperties.AutomationId="AppPreferencesByokAiExpander"
+            Description="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_Description, Mode=OneTime}"
+            Header="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_Title, Mode=OneTime}"
+            Visibility="{x:Bind ViewModel.IsByokAiAvailable, Mode=OneTime}">
+            <controls:SettingsExpander.HeaderIcon>
+                <coreControls:WinoFontIcon Icon="Key" />
+            </controls:SettingsExpander.HeaderIcon>
+            <ToggleSwitch
+                AutomationProperties.AutomationId="AppPreferencesByokAiToggleSwitch"
+                AutomationProperties.Name="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_Title, Mode=OneTime}"
+                IsOn="{x:Bind ViewModel.IsByokAiEnabled, Mode=TwoWay}" />
+            <controls:SettingsExpander.Items>
+                <controls:SettingsCard
+                    AutomationProperties.AutomationId="AppPreferencesByokProviderCard"
+                    Description="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_Provider_Description, Mode=OneTime}"
+                    Header="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_Provider_Title, Mode=OneTime}">
+                    <ComboBox
+                        MinWidth="200"
+                        AutomationProperties.AutomationId="AppPreferencesByokProviderComboBox"
+                        ItemsSource="{x:Bind ViewModel.AvailableByokProviders, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.SelectedByokProvider, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="aiModels:ByokAiProviderOption">
+                                <TextBlock Text="{x:Bind DisplayName}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    AutomationProperties.AutomationId="AppPreferencesByokApiKeyCard"
+                    Description="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_ApiKey_Description, Mode=OneTime}"
+                    Header="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_ApiKey_Title, Mode=OneTime}">
+                    <PasswordBox
+                        MinWidth="260"
+                        AutomationProperties.AutomationId="AppPreferencesByokApiKeyPasswordBox"
+                        Password="{x:Bind ViewModel.ByokApiKey, Mode=TwoWay}"
+                        PlaceholderText="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_ApiKey_Placeholder, Mode=OneTime}" />
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    AutomationProperties.AutomationId="AppPreferencesByokFastModelCard"
+                    Description="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_FastModel_Description, Mode=OneTime}"
+                    Header="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_FastModel_Title, Mode=OneTime}">
+                    <TextBox
+                        MinWidth="220"
+                        AutomationProperties.AutomationId="AppPreferencesByokFastModelTextBox"
+                        Text="{x:Bind ViewModel.ByokFastModel, Mode=TwoWay}" />
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    AutomationProperties.AutomationId="AppPreferencesByokQualityModelCard"
+                    Description="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_QualityModel_Description, Mode=OneTime}"
+                    Header="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_QualityModel_Title, Mode=OneTime}">
+                    <TextBox
+                        MinWidth="220"
+                        AutomationProperties.AutomationId="AppPreferencesByokQualityModelTextBox"
+                        Text="{x:Bind ViewModel.ByokQualityModel, Mode=TwoWay}" />
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    AutomationProperties.AutomationId="AppPreferencesByokRpmCard"
+                    Description="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_RpmLimit_Description, Mode=OneTime}"
+                    Header="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_RpmLimit_Title, Mode=OneTime}">
+                    <NumberBox
+                        MinWidth="120"
+                        AutomationProperties.AutomationId="AppPreferencesByokRpmNumberBox"
+                        Maximum="1000"
+                        Minimum="1"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{x:Bind ViewModel.ByokRequestsPerMinuteLimit, Mode=TwoWay}" />
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    AutomationProperties.AutomationId="AppPreferencesByokConcurrencyCard"
+                    Description="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_Concurrency_Description, Mode=OneTime}"
+                    Header="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_Concurrency_Title, Mode=OneTime}">
+                    <NumberBox
+                        MinWidth="120"
+                        AutomationProperties.AutomationId="AppPreferencesByokConcurrencyNumberBox"
+                        Maximum="8"
+                        Minimum="1"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{x:Bind ViewModel.ByokMaxConcurrency, Mode=TwoWay}" />
+                </controls:SettingsCard>
+
+                <controls:SettingsCard AutomationProperties.AutomationId="AppPreferencesByokActionsCard">
+                    <controls:SettingsCard.Header>
+                        <StackPanel Spacing="8">
+                            <InfoBar
+                                AutomationProperties.AutomationId="AppPreferencesByokSuccessInfoBar"
+                                IsClosable="False"
+                                IsOpen="{x:Bind ViewModel.IsByokStatusSuccess, Mode=OneWay}"
+                                Message="{x:Bind ViewModel.ByokStatusMessage, Mode=OneWay}"
+                                Severity="Success"
+                                Visibility="{x:Bind ViewModel.IsByokStatusSuccess, Mode=OneWay}" />
+                            <InfoBar
+                                AutomationProperties.AutomationId="AppPreferencesByokErrorInfoBar"
+                                IsClosable="False"
+                                IsOpen="{x:Bind ViewModel.IsByokStatusError, Mode=OneWay}"
+                                Message="{x:Bind ViewModel.ByokStatusMessage, Mode=OneWay}"
+                                Severity="Error"
+                                Visibility="{x:Bind ViewModel.IsByokStatusError, Mode=OneWay}" />
+                        </StackPanel>
+                    </controls:SettingsCard.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            AutomationProperties.AutomationId="AppPreferencesByokTestButton"
+                            Command="{x:Bind ViewModel.TestByokConnectionCommand}"
+                            Content="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_TestConnection, Mode=OneTime}" />
+                        <Button
+                            AutomationProperties.AutomationId="AppPreferencesByokSaveButton"
+                            Command="{x:Bind ViewModel.SaveByokSettingsCommand}"
+                            Content="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_Save, Mode=OneTime}"
+                            Style="{ThemeResource AccentButtonStyle}" />
+                    </StackPanel>
+                </controls:SettingsCard>
+            </controls:SettingsExpander.Items>
+        </controls:SettingsExpander>
 
     </StackPanel>
 </viewsAbstract:AppPreferencesPageAbstract>

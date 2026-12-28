@@ -57,7 +57,8 @@ public sealed record MailFlowBatchOutcome(MailFlowBatchEnd End, int Results, str
 public sealed class MailFlowClient(
     IWinoAccountApiClient api,
     IIntelligenceResultKeyStore resultKeys,
-    IntelligenceTransportKeyProvider transportKeys)
+    IntelligenceTransportKeyProvider transportKeys,
+    IByokAiService? byokAi = null)
 {
     /// <param name="onMail">Called once per mail, in frame order, before the next frame is read.</param>
     public async Task<MailFlowBatchOutcome> SendBatchAsync(
@@ -70,6 +71,9 @@ public sealed class MailFlowClient(
         ArgumentNullException.ThrowIfNull(mails);
         if (mails.Count == 0)
             return new MailFlowBatchOutcome(MailFlowBatchEnd.Done, 0);
+
+        if (byokAi?.IsConfigured == true)
+            return await SendBatchViaByokAsync(mails, onMail, cancellationToken).ConfigureAwait(false);
 
         var resultKey = await resultKeys.GetActiveKeyAsync(winoUserId, cancellationToken).ConfigureAwait(false)
             ?? await resultKeys.GetOrCreateAsync(winoUserId, cancellationToken).ConfigureAwait(false);
@@ -262,6 +266,133 @@ public sealed class MailFlowClient(
                 return new MailFlowBatchMailResult(index, status, null, checkedResult, ids, allowed);
             }
         }
+    }
+
+    private async Task<MailFlowBatchOutcome> SendBatchViaByokAsync(
+        IReadOnlyList<MailFlowBatchMailInput> mails,
+        Func<MailFlowBatchMailResult, CancellationToken, Task> onMail,
+        CancellationToken cancellationToken)
+    {
+        var activeByok = byokAi ?? throw new InvalidOperationException("BYOK AI service is not available.");
+        var maxConcurrency = Math.Clamp(activeByok.GetSettings().MaxConcurrency, 1, 8);
+        var chains = mails
+            .Select(static (mail, index) => (Index: index, Item: mail))
+            .GroupBy(static entry => entry.Item.Chain)
+            .ToList();
+
+        using var onMailLock = new SemaphoreSlim(1, 1);
+        var processed = 0;
+
+        await Parallel.ForEachAsync(
+            chains,
+            new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = cancellationToken },
+            async (chain, ct) =>
+            {
+                var chainOpenedItems = new List<MailFlowOpenItem>();
+                var chainOpenedIds = new HashSet<string>(StringComparer.Ordinal);
+                var threadNotes = new Dictionary<int, List<MailFlowThreadNote>>();
+
+                foreach (var (index, mail) in chain)
+                {
+                    ct.ThrowIfCancellationRequested();
+
+                    var effectiveOpenItems = new List<MailFlowOpenItem>();
+                    var seenIds = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var existing in mail.Input.OpenItems ?? [])
+                    {
+                        if (seenIds.Add(existing.Id))
+                            effectiveOpenItems.Add(existing);
+                    }
+                    foreach (var opened in chainOpenedItems)
+                    {
+                        if (effectiveOpenItems.Count >= MailFlowLimits.MaxOpenItems)
+                            break;
+                        if (seenIds.Add(opened.Id))
+                            effectiveOpenItems.Add(opened);
+                    }
+
+                    var effectiveNotes = new List<MailFlowThreadNote>(mail.Input.ThreadNotes ?? []);
+                    if (threadNotes.TryGetValue(mail.Thread, out var earlierNotes))
+                    {
+                        foreach (var note in earlierNotes)
+                        {
+                            if (effectiveNotes.Count >= MailFlowLimits.MaxThreadNotes)
+                                break;
+                            if (!effectiveNotes.Any(existing => string.Equals(existing.Note, note.Note, StringComparison.Ordinal)))
+                                effectiveNotes.Add(note);
+                        }
+                    }
+
+                    var effectiveInput = mail.Input with
+                    {
+                        OpenItems = effectiveOpenItems,
+                        ThreadNotes = effectiveNotes
+                    };
+
+                    var allowed = new HashSet<string>(effectiveOpenItems.Select(static item => item.Id), StringComparer.Ordinal);
+                    allowed.UnionWith(chainOpenedIds);
+
+                    MailFlowBatchMailResult result;
+                    try
+                    {
+                        using var doc = await activeByok.ProcessMailFlowAsync(effectiveInput, ct).ConfigureAwait(false);
+                        var context = new MailFlowCheckContext(
+                            (effectiveInput.Links ?? []).Select(static link => link.Number).ToHashSet(),
+                            allowed,
+                            effectiveInput.Folder,
+                            effectiveInput.Mail.IsOutgoing);
+                        var checkedResult = MailFlowResultValidator.Check(doc.RootElement, context);
+
+                        var ids = new Dictionary<string, string>(StringComparer.Ordinal);
+                        if (checkedResult.Result is { } kept)
+                        {
+                            if (!string.IsNullOrWhiteSpace(kept.Note))
+                            {
+                                if (!threadNotes.TryGetValue(mail.Thread, out var notes))
+                                    threadNotes[mail.Thread] = notes = [];
+                                notes.Add(new MailFlowThreadNote(mail.Input.Mail.OccurredAtUtc, mail.Input.Mail.IsOutgoing, kept.Note));
+                            }
+
+                            var actionsById = kept.Actions.ToDictionary(static a => a.Id, StringComparer.Ordinal);
+                            foreach (var open in kept.Items.OfType<MailFlowOpenItemOperation>())
+                            {
+                                var itemId = Guid.NewGuid().ToString("N");
+                                ids[open.ActionId] = itemId;
+                                chainOpenedIds.Add(itemId);
+                                if (actionsById.TryGetValue(open.ActionId, out var action))
+                                    chainOpenedItems.Add(new MailFlowOpenItem(itemId, action.Type, open.Title, null));
+                            }
+                        }
+
+                        result = new MailFlowBatchMailResult(index, MailFlowBatchStatuses.Done, null, checkedResult, ids, allowed);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (ByokAi.ByokRateLimitException ex)
+                    {
+                        result = new MailFlowBatchMailResult(index, MailFlowBatchStatuses.NotProcessed, ex.Message, null, new Dictionary<string, string>(StringComparer.Ordinal), allowed);
+                    }
+                    catch (Exception ex)
+                    {
+                        result = new MailFlowBatchMailResult(index, MailFlowBatchStatuses.Failed, ex.GetType().Name, null, new Dictionary<string, string>(StringComparer.Ordinal), allowed);
+                    }
+
+                    await onMailLock.WaitAsync(ct).ConfigureAwait(false);
+                    try
+                    {
+                        Interlocked.Increment(ref processed);
+                        await onMail(result, ct).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        onMailLock.Release();
+                    }
+                }
+            }).ConfigureAwait(false);
+
+        return new MailFlowBatchOutcome(MailFlowBatchEnd.Done, processed);
     }
 
     private static bool IsItemId(string value)
