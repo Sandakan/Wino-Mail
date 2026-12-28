@@ -353,10 +353,20 @@ jobs:
 
           Copy-Item -LiteralPath 'scripts/release/windows/Install-WinoMail.ps1' -Destination (Join-Path $releaseDir 'Install-WinoMail.ps1') -Force
 
+          $sumsPath = Join-Path $releaseDir 'SHA256SUMS.txt'
           $sums = Get-ChildItem -LiteralPath $releaseDir -File | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
           }
-          Set-Content -LiteralPath (Join-Path $releaseDir 'SHA256SUMS.txt') -Value $sums -Encoding utf8
+          Set-Content -LiteralPath $sumsPath -Value $sums -Encoding utf8
+
+          $zipName = "WinoMail-$version-x64.zip"
+          $zipPath = Join-Path $releaseDir $zipName
+          $bundleFiles = @(Get-ChildItem -LiteralPath $releaseDir -File | Sort-Object Name | ForEach-Object { $_.FullName })
+          Compress-Archive -Path $bundleFiles -DestinationPath $zipPath -CompressionLevel Fastest -Force
+
+          $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content -LiteralPath $sumsPath -Value "$zipHash  $zipName" -Encoding utf8
+
           Get-ChildItem -LiteralPath $releaseDir -File | Format-Table Name, Length -AutoSize
 
       - name: Upload build artifact
@@ -387,7 +397,7 @@ jobs:
             "- Automatic updates configured via this repository's ``WinoMail.appinstaller`` feed (activates once published as Latest)",
             "",
             "### Installation",
-            "Download all files from this release into one folder and run ``Install-WinoMail.ps1`` in PowerShell to trust the certificate and register automatic updates."
+            "Download and extract ``WinoMail-$version-x64.zip`` (or download all individual files into one folder), then run ``Install-WinoMail.ps1`` in PowerShell to trust the certificate and register automatic updates."
           )
           if (-not $persistent) {
             $notes += ""
