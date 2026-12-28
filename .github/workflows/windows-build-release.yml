@@ -19,6 +19,11 @@ on:
         required: false
         type: string
         default: ''
+      draft:
+        description: 'Create the GitHub Release as a draft'
+        required: false
+        type: boolean
+        default: true
       prerelease:
         description: 'Mark the created GitHub Release as a prerelease'
         required: false
@@ -39,11 +44,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-
       - name: Configure runner paths
         shell: pwsh
         run: |
@@ -55,8 +55,48 @@ jobs:
             Write-Warning "vswhere.exe not found at $vsInstaller"
           }
           $nugetPackages = Join-Path $env:RUNNER_TEMP 'nuget-packages'
+          $dotnetDir = Join-Path $env:RUNNER_TEMP 'dotnet'
           Add-Content -Path $env:GITHUB_ENV -Value "NUGET_PACKAGES=$nugetPackages"
+          Add-Content -Path $env:GITHUB_ENV -Value "DOTNET_INSTALL_DIR=$dotnetDir"
+          Add-Content -Path $env:GITHUB_ENV -Value "DOTNET_ROOT=$dotnetDir"
+          Add-Content -Path $env:GITHUB_PATH -Value $dotnetDir
           Write-Host "NUGET_PACKAGES=$nugetPackages"
+          Write-Host "DOTNET_INSTALL_DIR=$dotnetDir"
+
+      - name: Cache .NET SDK
+        id: dotnet_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\dotnet
+          key: dotnet-sdk-win-x64-${{ hashFiles('global.json') }}
+
+      - name: Setup .NET SDK
+        if: steps.dotnet_cache.outputs.cache-hit != 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\nuget-packages
+          key: nuget-win-x64-${{ hashFiles('global.json', 'nuget.config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'build/**/*.props', 'build/**/*.targets', 'src/**/*.csproj', 'controls/**/*.csproj') }}
+          restore-keys: |
+            nuget-win-x64-
+
+      - name: Cache NotificationHost Native AOT output
+        id: notif_host_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\wino-release\notification-hosts
+          key: notif-host-win-x64-${{ hashFiles('global.json', 'nuget.config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'build/**/*.props', 'build/**/*.targets', 'src/Wino.NotificationHost/**', 'src/Wino.NotificationHost.Contracts/**') }}
+
+      - name: Cache WidgetHost Native AOT output
+        id: widget_host_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\wino-release\widget-hosts
+          key: widget-host-win-x64-${{ hashFiles('global.json', 'nuget.config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'build/**/*.props', 'build/**/*.targets', 'src/Wino.WidgetHost/**', 'src/Wino.NotificationHost/PackagedApplicationActivator.cs', 'src/Wino.NotificationHost.Contracts/**') }}
 
       - name: Resolve version and release metadata
         id: meta
@@ -91,14 +131,17 @@ jobs:
             }
           }
 
-          $prerelease = if ($isTag) { 'false' } else { '${{ inputs.prerelease }}' }
-          if ([string]::IsNullOrWhiteSpace($prerelease)) { $prerelease = 'false' }
+          $draft = if ($isTag) { 'true' } else { '${{ inputs.draft }}' }
+          if ([string]::IsNullOrWhiteSpace($draft)) { $draft = 'true' }
+          $prerelease = if ($isTag) { 'true' } else { '${{ inputs.prerelease }}' }
+          if ([string]::IsNullOrWhiteSpace($prerelease)) { $prerelease = 'true' }
 
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "should_release=$($shouldRelease.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "draft=$($draft.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "prerelease=$($prerelease.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Resolved version=$version tag=$tag should_release=$shouldRelease prerelease=$prerelease"
+          Write-Host "Resolved version=$version tag=$tag should_release=$shouldRelease draft=$draft prerelease=$prerelease"
 
       - name: Prepare signing certificate
         id: cert
@@ -148,10 +191,20 @@ jobs:
           $config = (Resolve-Path 'nuget.config').Path
           $staging = '${{ steps.cert.outputs.staging }}'
           $artifacts = Join-Path $staging 'build'
-          dotnet restore src/Wino.NotificationHost/Wino.NotificationHost.csproj -r win-x64 -p:Configuration=Release -p:Platform=x64 "-p:ArtifactsPath=$artifacts" "-p:RestoreConfigFile=$config"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet restore src/Wino.WidgetHost/Wino.WidgetHost.csproj -r win-x64 -p:Configuration=Release -p:Platform=x64 "-p:ArtifactsPath=$artifacts" "-p:RestoreConfigFile=$config"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ('${{ steps.notif_host_cache.outputs.cache-hit }}' -ne 'true') {
+            dotnet restore src/Wino.NotificationHost/Wino.NotificationHost.csproj -r win-x64 -p:Configuration=Release -p:Platform=x64 "-p:ArtifactsPath=$artifacts" "-p:RestoreConfigFile=$config"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          else {
+            Write-Host 'Using cached NotificationHost Native AOT output; skipping restore.'
+          }
+          if ('${{ steps.widget_host_cache.outputs.cache-hit }}' -ne 'true') {
+            dotnet restore src/Wino.WidgetHost/Wino.WidgetHost.csproj -r win-x64 -p:Configuration=Release -p:Platform=x64 "-p:ArtifactsPath=$artifacts" "-p:RestoreConfigFile=$config"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          else {
+            Write-Host 'Using cached WidgetHost Native AOT output; skipping restore.'
+          }
           dotnet restore src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj -p:Configuration=Release -p:Platform=x64 -p:RuntimeIdentifiers=win-x64 "-p:ArtifactsPath=$artifacts" "-p:RestoreConfigFile=$config"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -164,6 +217,8 @@ jobs:
           $widgetHosts = (Join-Path $staging 'widget-hosts') + '/'
           $sdkOut = (Join-Path $staging 'sdk') + '/'
           $exports = Join-Path $staging 'exports'
+          $skipNotif = if ('${{ steps.notif_host_cache.outputs.cache-hit }}' -eq 'true') { 'true' } else { 'false' }
+          $skipWidget = if ('${{ steps.widget_host_cache.outputs.cache-hit }}' -eq 'true') { 'true' } else { 'false' }
           dotnet msbuild src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj `
             -nologo -m -nr:false -verbosity:minimal -t:Build `
             -p:Configuration=Release `
@@ -173,6 +228,8 @@ jobs:
             "-p:ArtifactsPath=$buildArtifacts" `
             "-p:NotificationHostPublishRoot=$notificationHosts" `
             "-p:WidgetHostPublishRoot=$widgetHosts" `
+            "-p:SkipNotificationHostPublish=$skipNotif" `
+            "-p:SkipWidgetHostPublish=$skipWidget" `
             -p:GenerateAppxPackageOnBuild=true `
             -p:AppxBundle=Never `
             -p:UapAppxPackageBuildMode=SideloadOnly `
@@ -318,6 +375,7 @@ jobs:
           $tag = '${{ steps.meta.outputs.tag }}'
           $version = '${{ steps.meta.outputs.version }}'
           $releaseDir = '${{ steps.cert.outputs.release_dir }}'
+          $draft = '${{ steps.meta.outputs.draft }}' -eq 'true'
           $prerelease = '${{ steps.meta.outputs.prerelease }}' -eq 'true'
           $persistent = '${{ steps.cert.outputs.persistent }}' -eq 'true'
 
@@ -326,7 +384,7 @@ jobs:
             "",
             "- Unlocked Unlimited Accounts, Pro, and Local AI / Magika",
             "- Standalone BYOK AI (Google Gemini) for Summarize, Translate, Draft Rewrite, Mail Flow / Daily Briefing, and text-only Wino Assistant",
-            "- Automatic updates configured via this repository's ``WinoMail.appinstaller`` feed",
+            "- Automatic updates configured via this repository's ``WinoMail.appinstaller`` feed (activates once published as Latest)",
             "",
             "### Installation",
             "Download all files from this release into one folder and run ``Install-WinoMail.ps1`` in PowerShell to trust the certificate and register automatic updates."
@@ -343,11 +401,13 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $assets --clobber --repo ${{ github.repository }}
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            gh release edit $tag --notes-file $notesFile --repo ${{ github.repository }}
+            $editArgs = @('release', 'edit', $tag, '--notes-file', $notesFile, '--repo', '${{ github.repository }}', "--draft=$($draft.ToString().ToLowerInvariant())", "--prerelease=$($prerelease.ToString().ToLowerInvariant())")
+            & gh @editArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           else {
             $createArgs = @('release', 'create', $tag, '--repo', '${{ github.repository }}', '--title', "Wino Mail $tag", '--notes-file', $notesFile)
+            if ($draft) { $createArgs += '--draft' }
             if ($prerelease) { $createArgs += '--prerelease' }
             $createArgs += $assets
             & gh @createArgs

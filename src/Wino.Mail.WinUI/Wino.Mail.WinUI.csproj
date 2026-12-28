@@ -561,12 +561,12 @@
 
   <Import Project="..\..\scripts\release\windows\Wino.Release.targets" Condition="'$(WinoReleaseStagingRoot)' != ''" />
 
-  <Target Name="PublishNotificationHost" BeforeTargets="PrepareForBuild" Condition="'$(WinoIsReleaseBuild)' == 'true'">
+  <Target Name="PublishNotificationHost" BeforeTargets="PrepareForBuild" Condition="'$(WinoIsReleaseBuild)' == 'true' and '$(SkipNotificationHostPublish)' != 'true'">
     <MakeDir Directories="$(NotificationHostOutput)" />
     <MSBuild Projects="$(MSBuildProjectDirectory)\..\Wino.NotificationHost\Wino.NotificationHost.csproj" Targets="Publish" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=$(RuntimeIdentifier);PublishDir=$(NotificationHostOutput);Restore=false" />
   </Target>
 
-  <Target Name="PublishWidgetHost" BeforeTargets="PrepareForBuild" Condition="'$(WinoIsReleaseBuild)' == 'true'">
+  <Target Name="PublishWidgetHost" BeforeTargets="PrepareForBuild" Condition="'$(WinoIsReleaseBuild)' == 'true' and '$(SkipWidgetHostPublish)' != 'true'">
     <MakeDir Directories="$(WidgetHostOutput)" />
     <MSBuild Projects="$(MSBuildProjectDirectory)\..\Wino.WidgetHost\Wino.WidgetHost.csproj" Targets="Publish" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=$(RuntimeIdentifier);PublishDir=$(WidgetHostOutput);Restore=false" />
   </Target>
