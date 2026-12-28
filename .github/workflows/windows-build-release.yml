@@ -34,7 +34,6 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
-      NUGET_PACKAGES: ${{ runner.temp }}\nuget-packages
 
     steps:
       - name: Checkout repository
@@ -45,7 +44,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Add Visual Studio Installer to PATH
+      - name: Configure runner paths
         shell: pwsh
         run: |
           $vsInstaller = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
@@ -55,6 +54,9 @@ jobs:
           else {
             Write-Warning "vswhere.exe not found at $vsInstaller"
           }
+          $nugetPackages = Join-Path $env:RUNNER_TEMP 'nuget-packages'
+          Add-Content -Path $env:GITHUB_ENV -Value "NUGET_PACKAGES=$nugetPackages"
+          Write-Host "NUGET_PACKAGES=$nugetPackages"
 
       - name: Resolve version and release metadata
         id: meta
