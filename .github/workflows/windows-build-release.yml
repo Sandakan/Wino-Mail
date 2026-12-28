@@ -34,6 +34,7 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
+      NUGET_PACKAGES: ${{ runner.temp }}\nuget-packages
 
     steps:
       - name: Checkout repository
