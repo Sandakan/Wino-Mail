@@ -123,6 +123,16 @@ public static class ServicesContainerSetup
         services.AddSingleton<ICommandPaletteUsageService, CommandPaletteUsageService>();
         services.AddSingleton<IWinoAccountSessionService, WinoAccountSessionService>();
         services.AddSingleton<IWinoAccountApiClient, WinoAccountApiClient>();
+        services.AddSingleton<ByokAi.ByokRateLimiter>();
+        services.AddSingleton<ByokAi.IByokAiProvider>(_ => new ByokAi.GeminiAiProvider());
+        services.AddSingleton<IByokAiService>(provider => new ByokAi.ByokAiService(
+            provider.GetRequiredService<IPreferencesService>(),
+            provider.GetService<ISecureItemStore>() ?? new ProtectedFileSecureItemStore(
+                System.IO.Path.Combine(provider.GetRequiredService<IApplicationConfiguration>().ApplicationDataFolderPath, "credentials", "byok-ai"),
+                provider.GetRequiredService<ISecretProtector>()),
+            provider.GetRequiredService<ByokAi.ByokRateLimiter>(),
+            provider.GetServices<ByokAi.IByokAiProvider>(),
+            provider.GetRequiredService<IMessenger>()));
         RegisterAssistantServices(services);
         services.AddSingleton<IIntelligenceBackend, CloudIntelligenceBackend>();
         services.AddSingleton<IWinoAccountProfileService, WinoAccountProfileService>();

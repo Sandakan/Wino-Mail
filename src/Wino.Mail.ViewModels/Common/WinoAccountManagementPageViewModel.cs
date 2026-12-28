@@ -33,7 +33,8 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
     IRecipient<WinoIntelligenceEntitlementChanged>,
     IRecipient<ProEntitlementChanged>,
     IRecipient<MailIntelligenceJobChanged>,
-    IRecipient<AccountSynchronizationCompleted>
+    IRecipient<AccountSynchronizationCompleted>,
+    IRecipient<ByokAiSettingsChangedMessage>
 {
     private readonly IWinoAccountProfileService _profileService;
     private readonly IMailDialogService _dialogService;
@@ -60,6 +61,7 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
     private readonly IWinoStorePurchaseRedeemService? _storeRedeemService;
     private readonly IWinoAppStorePurchaseService? _appStorePurchases;
     private readonly IIntelligenceSetupService? _setupService;
+    private readonly IByokAiService? _byokAi;
     private WinoStoreRedeemCandidate? _storeRedeemCandidate;
     private string _intelligencePolicyVersion = string.Empty;
     private WinoIntelligenceEntitlementState _entitlementState = WinoIntelligenceEntitlementState.SignedOut;
@@ -441,7 +443,8 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
                                                IMicrosoftStoreService? storeService = null,
                                                IWinoStorePurchaseRedeemService? storeRedeemService = null,
                                                IWinoAppStorePurchaseService? appStorePurchases = null,
-                                               IIntelligenceSetupService? setupService = null) : base(messenger)
+                                               IIntelligenceSetupService? setupService = null,
+                                               IByokAiService? byokAi = null) : base(messenger)
     {
         _profileService = profileService;
         _dialogService = dialogService;
@@ -460,6 +463,7 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
         _storeRedeemService = storeRedeemService;
         _appStorePurchases = appStorePurchases;
         _setupService = setupService;
+        _byokAi = byokAi;
 
         _aiPackAddOn = CreateAddOnItem(WinoAddOnProductType.AI_PACK);
         _plusAddOn = CreateAddOnItem(WinoAddOnProductType.PLUS);
@@ -1338,10 +1342,14 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
         Messenger.Register<ProEntitlementChanged>(this);
         Messenger.Register<MailIntelligenceJobChanged>(this);
         Messenger.Register<AccountSynchronizationCompleted>(this);
+        Messenger.Register<ByokAiSettingsChangedMessage>(this);
     }
 
     public void Receive(ProEntitlementChanged message)
         => TrackAcceptedWork(() => RefreshPlanAsync());
+
+    public void Receive(ByokAiSettingsChangedMessage message)
+        => TrackAcceptedWork(() => LoadAsync(forceProfileRefresh: false, waitForLoad: true));
 
     protected override void UnregisterRecipients()
     {
@@ -1355,6 +1363,7 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
         Messenger.Unregister<ProEntitlementChanged>(this);
         Messenger.Unregister<MailIntelligenceJobChanged>(this);
         Messenger.Unregister<AccountSynchronizationCompleted>(this);
+        Messenger.Unregister<ByokAiSettingsChangedMessage>(this);
     }
 
     public void Receive(MailIntelligenceJobChanged message)
@@ -1394,7 +1403,12 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
         {
             var session = _sessions is null ? null : await _sessions.CaptureAsync().ConfigureAwait(false);
             var account = await _profileService.GetActiveAccountAsync().ConfigureAwait(false);
-            if (account is null) return;
+            if (account is null)
+            {
+                if (_byokAi?.IsConfigured == true)
+                    await ApplyByokIntelligenceAccessAsync().ConfigureAwait(false);
+                return;
+            }
 
             var snapshot = await _snapshotService.GetCachedAsync(account.Id).ConfigureAwait(false);
             if (snapshot is not null)
@@ -1402,6 +1416,34 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
         }
         catch (OperationCanceledException) { }
         catch (Exception) { /* Explicit refresh owns the recoverable error UI. */ }
+    }
+
+    private async Task ApplyByokIntelligenceAccessAsync()
+    {
+        if (_byokAi?.IsConfigured != true)
+            return;
+
+        var localAccounts = await _accountService.GetAccountsAsync().ConfigureAwait(false) ?? [];
+        var processedCounts = await LoadProcessedMessageCountsAsync(localAccounts).ConfigureAwait(false);
+        var setupStates = await LoadSetupStatesAsync(localAccounts).ConfigureAwait(false);
+        var providerName = _byokAi.GetSettings().Provider.ToString();
+
+        await ExecuteUIThread(() =>
+        {
+            _entitlementState = WinoIntelligenceEntitlementState.Active;
+            _aiPackAddOn.IsPurchased = true;
+            _aiPackAddOn.IsLoading = false;
+            _aiPackAddOn.ErrorText = string.Empty;
+            HasIntelligenceAccess = true;
+            IsConsentGranted = true;
+            CanManageSubscription = false;
+            SubscriptionRenewalLine = string.Format(Translator.WinoIntelligence_ByokActiveLine, providerName);
+            var mailboxItems = localAccounts.Select(account => CreateLocalIntelligenceMailboxItem(account, processedCounts, setupStates)).ToArray();
+            ApplyIntelligenceMailboxes(mailboxItems);
+            IntelligenceMailboxesSummary = DescribeBriefingMailboxes(mailboxItems);
+            MailClassificationSummary = DescribeMailClassification(mailboxItems);
+            ApplySubtitleTexts();
+        });
     }
 
     private async Task LoadAsync(bool forceProfileRefresh = true, bool checkoutCompleted = false, bool waitForLoad = false)
@@ -1426,6 +1468,8 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
             if (cachedAccount is null)
             {
                 await ResetStateAsync().ConfigureAwait(false);
+                if (_byokAi?.IsConfigured == true)
+                    await ApplyByokIntelligenceAccessAsync().ConfigureAwait(false);
                 return;
             }
 
@@ -1762,6 +1806,15 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
             HasIntelligenceAccess = entitlement.CanAccessSurfaces;
             ApplyAiPackBillingTexts(aiPack);
             if (snapshot.Consent is not null) ApplyIntelligenceConsent(snapshot.Consent);
+            if (_byokAi?.IsConfigured == true)
+            {
+                _entitlementState = WinoIntelligenceEntitlementState.Active;
+                _aiPackAddOn.IsPurchased = true;
+                HasIntelligenceAccess = true;
+                IsConsentGranted = true;
+                CanManageSubscription = false;
+                SubscriptionRenewalLine = string.Format(Translator.WinoIntelligence_ByokActiveLine, _byokAi.GetSettings().Provider);
+            }
             var mailboxItems = localAccounts.Select(account => CreateLocalIntelligenceMailboxItem(account, processedCounts, setupStates)).ToArray();
             ApplyIntelligenceMailboxes(mailboxItems);
             ApplyIntelligenceUsage(usage);
@@ -1983,6 +2036,21 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
 
     private void ApplySubscriptionTexts()
     {
+        if (_byokAi is { IsConfigured: true } activeByok)
+        {
+            var byokLine = string.Format(Translator.WinoIntelligence_ByokActiveLine, activeByok.GetSettings().Provider);
+            IsAiPackEnded = false;
+            IsAiPackNotActive = false;
+            AiPackStatusText = byokLine;
+            SubscriptionEndedText = string.Empty;
+            SubscriptionRenewalLine = byokLine;
+            IsLimitReached = false;
+            CanManageSubscription = false;
+            ApplyAllowanceTexts();
+            ApplyCtaTexts();
+            return;
+        }
+
         var aiPack = _aiPackBilling;
         var isActive = _aiPackAddOn.IsPurchased;
         var isEnded = !isActive && _entitlementState == WinoIntelligenceEntitlementState.Expired;
@@ -2372,11 +2440,18 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
 
     private void ApplyEntitlement(WinoIntelligenceEntitlementSnapshot entitlement)
     {
-        var canAccess = entitlement.CanAccessSurfaces;
+        var activeByok = _byokAi is { IsConfigured: true } service ? service : null;
+        var canAccess = activeByok is not null || entitlement.CanAccessSurfaces;
         HasIntelligenceAccess = canAccess;
-        _entitlementState = entitlement.State;
+        _entitlementState = activeByok is not null ? WinoIntelligenceEntitlementState.Active : entitlement.State;
         _aiPackAddOn.IsPurchased = canAccess;
         ApplySubtitleTexts();
+        if (activeByok is not null)
+        {
+            IsConsentGranted = true;
+            CanManageSubscription = false;
+            SubscriptionRenewalLine = string.Format(Translator.WinoIntelligence_ByokActiveLine, activeByok.GetSettings().Provider);
+        }
         PurchaseAddOnCommand.NotifyCanExecuteChanged();
     }
 

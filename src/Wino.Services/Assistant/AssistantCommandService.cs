@@ -15,10 +15,13 @@ using Wino.Mail.Api.Contracts.Assistant;
 namespace Wino.Services.Assistant;
 
 /// <summary>The interpret socket client: one socket per request, the start frame with the read request, then text or audio, then the reading.</summary>
-public sealed class AssistantCommandService(IWinoAccountApiClient apiClient) : IAssistantCommandService
+public sealed class AssistantCommandService(IWinoAccountApiClient apiClient, IByokAiService? byokAi = null) : IAssistantCommandService
 {
     public async Task<AssistantCommandStartResult> StartAsync(AssistantReadRequest request, CancellationToken cancellationToken = default)
     {
+        if (byokAi?.IsConfigured == true)
+            return new AssistantCommandStartResult(null, Wino.Core.Domain.Models.Ai.ByokAiConstants.TextOnlyErrorCode);
+
         VoiceConnectResult connection;
         try
         {

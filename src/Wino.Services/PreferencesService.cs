@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
@@ -1500,6 +1500,42 @@ public partial class PreferencesService(IConfigurationService configurationServi
     {
         get => _configurationService.Get(nameof(AiSummarizeLanguageCode), "en-US");
         set => SetPropertyAndSave(nameof(AiSummarizeLanguageCode), string.IsNullOrWhiteSpace(value) ? "en-US" : value.Trim());
+    }
+
+    public bool ByokAiEnabled
+    {
+        get => _configurationService.Get(nameof(ByokAiEnabled), false);
+        set => SetPropertyAndSave(nameof(ByokAiEnabled), value);
+    }
+
+    public ByokAiProviderType ByokAiProvider
+    {
+        get => GetDefinedEnum(nameof(ByokAiProvider), ByokAiProviderType.Gemini);
+        set => SetPropertyAndSave(nameof(ByokAiProvider), value);
+    }
+
+    public string ByokAiFastModel
+    {
+        get => _configurationService.Get(nameof(ByokAiFastModel), Wino.Core.Domain.Models.Ai.ByokAiConstants.DefaultFastModel);
+        set => SetPropertyAndSave(nameof(ByokAiFastModel), string.IsNullOrWhiteSpace(value) ? Wino.Core.Domain.Models.Ai.ByokAiConstants.DefaultFastModel : value.Trim());
+    }
+
+    public string ByokAiQualityModel
+    {
+        get => _configurationService.Get(nameof(ByokAiQualityModel), Wino.Core.Domain.Models.Ai.ByokAiConstants.DefaultQualityModel);
+        set => SetPropertyAndSave(nameof(ByokAiQualityModel), string.IsNullOrWhiteSpace(value) ? Wino.Core.Domain.Models.Ai.ByokAiConstants.DefaultQualityModel : value.Trim());
+    }
+
+    public int ByokAiRequestsPerMinuteLimit
+    {
+        get => Math.Clamp(_configurationService.Get(nameof(ByokAiRequestsPerMinuteLimit), Wino.Core.Domain.Models.Ai.ByokAiConstants.DefaultRequestsPerMinuteLimit), Wino.Core.Domain.Models.Ai.ByokAiConstants.MinRequestsPerMinuteLimit, Wino.Core.Domain.Models.Ai.ByokAiConstants.MaxRequestsPerMinuteLimit);
+        set => SetPropertyAndSave(nameof(ByokAiRequestsPerMinuteLimit), Math.Clamp(value, Wino.Core.Domain.Models.Ai.ByokAiConstants.MinRequestsPerMinuteLimit, Wino.Core.Domain.Models.Ai.ByokAiConstants.MaxRequestsPerMinuteLimit));
+    }
+
+    public int ByokAiMaxConcurrency
+    {
+        get => Math.Clamp(_configurationService.Get(nameof(ByokAiMaxConcurrency), Wino.Core.Domain.Models.Ai.ByokAiConstants.DefaultMaxConcurrency), Wino.Core.Domain.Models.Ai.ByokAiConstants.MinMaxConcurrency, Wino.Core.Domain.Models.Ai.ByokAiConstants.MaxMaxConcurrency);
+        set => SetPropertyAndSave(nameof(ByokAiMaxConcurrency), Math.Clamp(value, Wino.Core.Domain.Models.Ai.ByokAiConstants.MinMaxConcurrency, Wino.Core.Domain.Models.Ai.ByokAiConstants.MaxMaxConcurrency));
     }
 
     public CalendarSettings GetCurrentCalendarSettings()

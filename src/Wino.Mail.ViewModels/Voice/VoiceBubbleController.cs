@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -1614,6 +1614,7 @@ public sealed partial class VoiceBubbleController : IDisposable
         AssistantErrorCodes.TranscriptionFailed => Translator.VoiceBubble_Error_NotHeard,
         AssistantErrorCodes.ReaderFailed => Translator.VoiceBubble_Error_PlanFailed,
         AssistantErrorCodes.Timeout => Translator.VoiceBubble_Error_Timeout,
+        Wino.Core.Domain.Models.Ai.ByokAiConstants.TextOnlyErrorCode => Translator.WinoAssistant_ByokTextOnly,
         _ => Translator.VoiceBubble_Error_Unavailable
     };
 

@@ -22,6 +22,7 @@ public sealed class WinoAccountIntelligenceSnapshotService :
     IRecipient<WinoAccountSignedOutMessage>,
     IRecipient<WinoAccountProfileUpdatedMessage>,
     IRecipient<WinoIntelligenceEntitlementChanged>,
+    IRecipient<ByokAiSettingsChangedMessage>,
     IDisposable
 {
     private readonly IWinoBillingService billingService;
@@ -29,28 +30,34 @@ public sealed class WinoAccountIntelligenceSnapshotService :
     private readonly IMailIntelligenceStore localStore;
     private readonly IWinoAccountSessionService sessions;
     private readonly IMessenger _messenger;
+    private readonly IByokAiService? _byokAi;
     private readonly ConcurrentDictionary<(Guid, long), Lazy<Task<WinoAccountIntelligenceRefreshResult?>>> _refreshes = new();
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly SemaphoreSlim _entitlementRefreshLock = new(1, 1);
-    private WinoIntelligenceEntitlementSnapshot _currentEntitlement =
-        WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow);
+    private WinoIntelligenceEntitlementSnapshot _currentEntitlement;
 
     public WinoAccountIntelligenceSnapshotService(
         IWinoBillingService billingService,
         IWinoAccountApiClient apiClient,
         IMailIntelligenceStore localStore,
         IWinoAccountSessionService sessions,
-        IMessenger messenger)
+        IMessenger messenger,
+        IByokAiService? byokAi = null)
     {
         this.billingService = billingService;
         this.apiClient = apiClient;
         this.localStore = localStore;
         this.sessions = sessions;
         _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
+        _byokAi = byokAi;
+        _currentEntitlement = _byokAi?.IsConfigured == true
+            ? CreateByokActiveEntitlement(Wino.Core.Domain.Models.Ai.ByokAiConstants.SyntheticWinoAccountId)
+            : WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow);
         _messenger.Register<WinoAccountSignedInMessage>(this);
         _messenger.Register<WinoAccountSignedOutMessage>(this);
         _messenger.Register<WinoAccountProfileUpdatedMessage>(this);
         _messenger.Register<WinoIntelligenceEntitlementChanged>(this);
+        _messenger.Register<ByokAiSettingsChangedMessage>(this);
     }
 
     #region Entitlement
@@ -60,6 +67,9 @@ public sealed class WinoAccountIntelligenceSnapshotService :
     public async Task<WinoIntelligenceEntitlementSnapshot> GetEntitlementAsync(CancellationToken cancellationToken = default)
     {
         var session = await sessions.CaptureAsync(cancellationToken).ConfigureAwait(false);
+        if (_byokAi?.IsConfigured == true)
+            return SetCurrentEntitlement(CreateByokActiveEntitlement(session?.AccountId ?? Wino.Core.Domain.Models.Ai.ByokAiConstants.SyntheticWinoAccountId));
+
         if (session is null)
             return SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow));
 
@@ -78,6 +88,9 @@ public sealed class WinoAccountIntelligenceSnapshotService :
         try
         {
             var session = await sessions.CaptureAsync(cancellationToken).ConfigureAwait(false);
+            if (_byokAi?.IsConfigured == true)
+                return SetCurrentEntitlement(CreateByokActiveEntitlement(session?.AccountId ?? Wino.Core.Domain.Models.Ai.ByokAiConstants.SyntheticWinoAccountId));
+
             if (session is null)
                 return SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow));
 
@@ -98,7 +111,18 @@ public sealed class WinoAccountIntelligenceSnapshotService :
     }
 
     public void SetSignedOut()
-        => SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow));
+    {
+        if (_byokAi?.IsConfigured == true)
+        {
+            SetCurrentEntitlement(CreateByokActiveEntitlement(Wino.Core.Domain.Models.Ai.ByokAiConstants.SyntheticWinoAccountId));
+            return;
+        }
+
+        SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot.SignedOut(DateTimeOffset.UtcNow));
+    }
+
+    private static WinoIntelligenceEntitlementSnapshot CreateByokActiveEntitlement(Guid accountId)
+        => new(WinoIntelligenceEntitlementState.Active, accountId, DateTimeOffset.UtcNow) { IsAuthoritative = false };
 
     private WinoIntelligenceEntitlementSnapshot SetCurrentEntitlement(WinoIntelligenceEntitlementSnapshot value)
     {
@@ -121,6 +145,8 @@ public sealed class WinoAccountIntelligenceSnapshotService :
 
     public void Receive(WinoIntelligenceEntitlementChanged message)
         => Interlocked.Exchange(ref _currentEntitlement, message.Entitlement);
+
+    public void Receive(ByokAiSettingsChangedMessage message) => _ = GetEntitlementAsync();
 
     public void Dispose()
     {

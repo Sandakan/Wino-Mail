@@ -15,10 +15,26 @@ namespace Wino.Services.Assistant;
 /// socket, sends the words in a text frame and waits for the reading; composed content goes to the compose endpoint.
 /// A failure is an <see cref="AssistantReadException"/> with the API's or the socket's error code.
 /// </summary>
-public sealed class AssistantReadingClient(IAssistantCommandService commands, IWinoAccountApiClient apiClient) : IReadingClient
+public sealed class AssistantReadingClient(IAssistantCommandService commands, IWinoAccountApiClient apiClient, IByokAiService? byokAi = null) : IReadingClient
 {
     public async Task<AssistantReading> ReadAsync(AssistantReadRequest request, CancellationToken ct)
     {
+        if (byokAi?.IsConfigured == true)
+        {
+            try
+            {
+                return await byokAi.ReadAssistantCommandAsync(request, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw new AssistantReadException(WinoAccountClientErrorCodes.ServiceUnavailable, ex.Message);
+            }
+        }
+
         var start = await commands.StartAsync(request, ct).ConfigureAwait(false);
         if (start.Session is not { } session)
             throw new AssistantReadException(start.ErrorCode ?? WinoAccountClientErrorCodes.ServiceUnavailable);
@@ -47,6 +63,22 @@ public sealed class AssistantReadingClient(IAssistantCommandService commands, IW
 
     public async Task<AssistantComposeResult> ComposeAsync(AssistantComposeRequest request, CancellationToken ct)
     {
+        if (byokAi?.IsConfigured == true)
+        {
+            try
+            {
+                return await byokAi.ComposeAssistantAsync(request, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                throw new AssistantReadException(WinoAccountClientErrorCodes.ServiceUnavailable, ex.Message);
+            }
+        }
+
         var envelope = await apiClient.ComposeAssistantAsync(request, ct).ConfigureAwait(false);
         if (envelope.IsSuccess && envelope.Result is { } result) return result;
         throw new AssistantReadException(envelope.ErrorCode ?? WinoAccountClientErrorCodes.ServiceUnavailable, envelope.Message);

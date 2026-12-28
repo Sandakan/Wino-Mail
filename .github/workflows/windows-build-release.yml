@@ -1,0 +1,425 @@
+name: Windows Build & Release
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish a GitHub Release with the built MSIX and App Installer feed'
+        required: false
+        type: boolean
+        default: false
+      release_tag:
+        description: 'Tag name for the release (e.g. v2.2.26)'
+        required: false
+        type: string
+        default: ''
+      draft:
+        description: 'Create the GitHub Release as a draft'
+        required: false
+        type: boolean
+        default: true
+      prerelease:
+        description: 'Mark the created GitHub Release as a prerelease'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure runner paths
+        shell: pwsh
+        run: |
+          $vsInstaller = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+          if (Test-Path -LiteralPath (Join-Path $vsInstaller 'vswhere.exe')) {
+            Add-Content -Path $env:GITHUB_PATH -Value $vsInstaller
+          }
+          else {
+            Write-Warning "vswhere.exe not found at $vsInstaller"
+          }
+          $nugetPackages = Join-Path $env:RUNNER_TEMP 'nuget-packages'
+          $dotnetDir = Join-Path $env:RUNNER_TEMP 'dotnet'
+          Add-Content -Path $env:GITHUB_ENV -Value "NUGET_PACKAGES=$nugetPackages"
+          Add-Content -Path $env:GITHUB_ENV -Value "DOTNET_INSTALL_DIR=$dotnetDir"
+          Add-Content -Path $env:GITHUB_ENV -Value "DOTNET_ROOT=$dotnetDir"
+          Add-Content -Path $env:GITHUB_PATH -Value $dotnetDir
+          Write-Host "NUGET_PACKAGES=$nugetPackages"
+          Write-Host "DOTNET_INSTALL_DIR=$dotnetDir"
+
+      - name: Cache .NET SDK
+        id: dotnet_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\dotnet
+          key: dotnet-sdk-win-x64-${{ hashFiles('global.json') }}
+
+      - name: Setup .NET SDK
+        if: steps.dotnet_cache.outputs.cache-hit != 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\nuget-packages
+          key: nuget-win-x64-${{ hashFiles('global.json', 'nuget.config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'build/**/*.props', 'build/**/*.targets', 'src/**/*.csproj', 'controls/**/*.csproj') }}
+          restore-keys: |
+            nuget-win-x64-
+
+      - name: Cache NotificationHost Native AOT output
+        id: notif_host_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\wino-release\notification-hosts
+          key: notif-host-win-x64-${{ hashFiles('global.json', 'nuget.config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'build/**/*.props', 'build/**/*.targets', 'src/Wino.NotificationHost/**', 'src/Wino.NotificationHost.Contracts/**') }}
+
+      - name: Cache WidgetHost Native AOT output
+        id: widget_host_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\wino-release\widget-hosts
+          key: widget-host-win-x64-${{ hashFiles('global.json', 'nuget.config', 'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'build/**/*.props', 'build/**/*.targets', 'src/Wino.WidgetHost/**', 'src/Wino.NotificationHost/PackagedApplicationActivator.cs', 'src/Wino.NotificationHost.Contracts/**') }}
+
+      - name: Resolve version and release metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $manifestPath = 'src/Wino.Mail.WinUI/Package.appxmanifest'
+          [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
+          $manifestVersion = [string]$manifest.Package.Identity.Version
+
+          $isTag = '${{ github.ref }}'.StartsWith('refs/tags/v')
+          $dispatchCreate = '${{ inputs.create_release }}' -eq 'true'
+          $shouldRelease = $isTag -or $dispatchCreate
+
+          $tag = if ($isTag) {
+            '${{ github.ref_name }}'
+          } elseif (-not [string]::IsNullOrWhiteSpace('${{ inputs.release_tag }}')) {
+            '${{ inputs.release_tag }}'.Trim()
+          } else {
+            "v$(([version]$manifestVersion).ToString(3))"
+          }
+
+          $version = $manifestVersion
+          if ($isTag -or -not [string]::IsNullOrWhiteSpace('${{ inputs.release_tag }}')) {
+            $raw = $tag.TrimStart('v')
+            if ($raw -match '^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$') {
+              $version = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+              if ($manifest.Package.Identity.Version -ne $version) {
+                $manifest.Package.Identity.Version = $version
+                $manifest.Save((Resolve-Path $manifestPath).Path)
+                Write-Host "Updated manifest version to $version from tag $tag"
+              }
+            }
+          }
+
+          $draft = if ($isTag) { 'true' } else { '${{ inputs.draft }}' }
+          if ([string]::IsNullOrWhiteSpace($draft)) { $draft = 'true' }
+          $prerelease = if ($isTag) { 'true' } else { '${{ inputs.prerelease }}' }
+          if ([string]::IsNullOrWhiteSpace($prerelease)) { $prerelease = 'true' }
+
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "should_release=$($shouldRelease.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "draft=$($draft.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "prerelease=$($prerelease.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Resolved version=$version tag=$tag should_release=$shouldRelease draft=$draft prerelease=$prerelease"
+
+      - name: Prepare signing certificate
+        id: cert
+        shell: pwsh
+        env:
+          WINO_SIGNING_CERT_BASE64: ${{ secrets.WINO_SIGNING_CERT_BASE64 }}
+          WINO_SIGNING_CERT_PASSWORD: ${{ secrets.WINO_SIGNING_CERT_PASSWORD }}
+        run: |
+          $staging = Join-Path $env:RUNNER_TEMP 'wino-release'
+          $releaseDir = Join-Path $staging 'ready'
+          New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
+          $cerPath = Join-Path $releaseDir 'WinoMail-Fork.cer'
+
+          if (-not [string]::IsNullOrWhiteSpace($env:WINO_SIGNING_CERT_BASE64) -and
+              -not [string]::IsNullOrWhiteSpace($env:WINO_SIGNING_CERT_PASSWORD)) {
+            Write-Host 'Using persistent signing certificate from GitHub Secrets.'
+            $pfxPath = Join-Path $staging 'signing.pfx'
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINO_SIGNING_CERT_BASE64))
+            $securePassword = ConvertTo-SecureString -String $env:WINO_SIGNING_CERT_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation 'Cert:\CurrentUser\My' -Password $securePassword
+            Remove-Item -LiteralPath $pfxPath -Force
+            $persistent = 'true'
+          }
+          else {
+            Write-Host 'WINO_SIGNING_CERT_BASE64 secret not set; generating ephemeral self-signed certificate.'
+            $cert = New-SelfSignedCertificate `
+              -Type Custom `
+              -Subject 'CN=WinoMail-Fork' `
+              -KeyUsage DigitalSignature `
+              -FriendlyName 'WinoMail Fork Signing Cert' `
+              -CertStoreLocation 'Cert:\CurrentUser\My' `
+              -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}') `
+              -NotAfter (Get-Date).AddYears(5)
+            $persistent = 'false'
+          }
+
+          Export-Certificate -Cert $cert -FilePath $cerPath -Type CERT -Force | Out-Null
+          "staging=$staging" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "release_dir=$releaseDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "thumbprint=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "subject=$($cert.Subject)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "persistent=$persistent" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Restore Windows projects
+        shell: pwsh
+        run: |
+          $config = (Resolve-Path 'nuget.config').Path
+          $staging = '${{ steps.cert.outputs.staging }}'
+          $artifacts = Join-Path $staging 'build'
+          if ('${{ steps.notif_host_cache.outputs.cache-hit }}' -ne 'true') {
+            dotnet restore src/Wino.NotificationHost/Wino.NotificationHost.csproj -r win-x64 -p:Configuration=Release -p:Platform=x64 "-p:ArtifactsPath=$artifacts" "-p:RestoreConfigFile=$config"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          else {
+            Write-Host 'Using cached NotificationHost Native AOT output; skipping restore.'
+          }
+          if ('${{ steps.widget_host_cache.outputs.cache-hit }}' -ne 'true') {
+            dotnet restore src/Wino.WidgetHost/Wino.WidgetHost.csproj -r win-x64 -p:Configuration=Release -p:Platform=x64 "-p:ArtifactsPath=$artifacts" "-p:RestoreConfigFile=$config"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          else {
+            Write-Host 'Using cached WidgetHost Native AOT output; skipping restore.'
+          }
+          dotnet restore src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj -p:Configuration=Release -p:Platform=x64 -p:RuntimeIdentifiers=win-x64 "-p:ArtifactsPath=$artifacts" "-p:RestoreConfigFile=$config"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Native AOT Release x64 and export payload
+        shell: pwsh
+        run: |
+          $staging = '${{ steps.cert.outputs.staging }}'
+          $buildArtifacts = Join-Path $staging 'build'
+          $notificationHosts = (Join-Path $staging 'notification-hosts') + '/'
+          $widgetHosts = (Join-Path $staging 'widget-hosts') + '/'
+          $sdkOut = (Join-Path $staging 'sdk') + '/'
+          $exports = Join-Path $staging 'exports'
+          $skipNotif = if ('${{ steps.notif_host_cache.outputs.cache-hit }}' -eq 'true') { 'true' } else { 'false' }
+          $skipWidget = if ('${{ steps.widget_host_cache.outputs.cache-hit }}' -eq 'true') { 'true' } else { 'false' }
+          dotnet msbuild src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj `
+            -nologo -m -nr:false -verbosity:minimal -t:Build `
+            -p:Configuration=Release `
+            -p:Platform=x64 `
+            -p:RuntimeIdentifier=win-x64 `
+            -p:RuntimeIdentifiers=win-x64 `
+            "-p:ArtifactsPath=$buildArtifacts" `
+            "-p:NotificationHostPublishRoot=$notificationHosts" `
+            "-p:WidgetHostPublishRoot=$widgetHosts" `
+            "-p:SkipNotificationHostPublish=$skipNotif" `
+            "-p:SkipWidgetHostPublish=$skipWidget" `
+            -p:GenerateAppxPackageOnBuild=true `
+            -p:AppxBundle=Never `
+            -p:UapAppxPackageBuildMode=SideloadOnly `
+            "-p:AppxPackageDir=$sdkOut" `
+            "-p:WinoReleaseStagingRoot=$exports" `
+            -p:AppxPackageSigningEnabled=false `
+            -p:GenerateTemporaryStoreCertificate=false `
+            -p:GenerateAppInstallerFile=false `
+            -p:AppxAutoIncrementPackageRevision=false `
+            -p:AppxSymbolPackageEnabled=true `
+            -p:GenerateTestArtifacts=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package, sign MSIX, and generate App Installer feed
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+
+          . (Resolve-Path 'scripts/release/windows/WinoPackageProfile.ps1').Path
+
+          $staging = '${{ steps.cert.outputs.staging }}'
+          $releaseDir = '${{ steps.cert.outputs.release_dir }}'
+          $version = '${{ steps.meta.outputs.version }}'
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $certThumbprint = '${{ steps.cert.outputs.thumbprint }}'
+          $certSubject = '${{ steps.cert.outputs.subject }}'
+          $repo = '${{ github.repository }}'
+
+          $export = Join-Path $staging 'exports/x64'
+          $source = Join-Path $export 'payload'
+          $layout = Join-Path $staging 'sideload/layout'
+          New-Item -ItemType Directory -Path $layout -Force | Out-Null
+          Copy-Item -Path (Join-Path $source '*') -Destination $layout -Recurse -Force
+
+          $profile = Get-Content -LiteralPath 'scripts/release/windows/profiles/Sideload.json' -Raw | ConvertFrom-Json
+          $profile.Publisher = $certSubject
+          $profile | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $layout 'release-profile.json') -Encoding utf8
+
+          $manifestPath = Join-Path $layout 'AppxManifest.xml'
+          $manifest = New-Object xml
+          $manifest.PreserveWhitespace = $true
+          $manifest.LoadXml([IO.File]::ReadAllText($manifestPath, [Text.Encoding]::UTF8))
+          $manifest.Package.Identity.Name = [string]$profile.PackageName
+          $manifest.Package.Identity.Publisher = $certSubject
+          $manifest.Package.Identity.Version = $version
+          Set-WinoManifestProfile $manifest $profile
+          $manifest.Save($manifestPath)
+
+          $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+          $sdk = Get-ChildItem -LiteralPath $sdkRoot -Directory |
+            Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Where-Object {
+              (Test-Path -LiteralPath (Join-Path $_.FullName 'x64/makeappx.exe')) -and
+              (Test-Path -LiteralPath (Join-Path $_.FullName 'x64/makepri.exe')) -and
+              (Test-Path -LiteralPath (Join-Path $_.FullName 'x64/signtool.exe'))
+            } | Select-Object -First 1
+          if ($null -eq $sdk) { throw 'Windows SDK packaging tools (makeappx, makepri, signtool) not found.' }
+
+          $makePri = Join-Path $sdk.FullName 'x64/makepri.exe'
+          $makeAppx = Join-Path $sdk.FullName 'x64/makeappx.exe'
+          $signTool = Join-Path $sdk.FullName 'x64/signtool.exe'
+
+          $priRelative = (Get-Content -LiteralPath (Join-Path $export 'application-pri-path.txt') -Raw).Trim()
+          $priPath = Join-Path $layout $priRelative
+          $priWork = Join-Path $staging 'sideload/pri'
+          $priInput = Join-Path $priWork 'input'
+          New-Item -ItemType Directory -Path $priInput -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $export 'application.pri') -Destination (Join-Path $priInput 'application.pri') -Force
+          $priConfig = Join-Path $priWork 'priconfig.xml'
+          @'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources targetOsVersion="10.0.0" majorVersion="1">
+            <index root="." startIndexAt="">
+              <default><qualifier name="Language" value="en-US" /></default>
+              <indexer-config type="folder" foldernameAsQualifier="true" filenameAsQualifier="true" qualifierDelimiter="." />
+              <indexer-config type="PRI" />
+            </index>
+          </resources>
+          '@ | Set-Content -LiteralPath $priConfig -Encoding utf8
+          & $makePri new /pr $priInput /cf $priConfig /in ([string]$profile.PackageName) /of $priPath /o
+          if ($LASTEXITCODE -ne 0) { throw "makepri.exe failed with exit code $LASTEXITCODE" }
+
+          $msixName = "WinoMail-$version-x64.msix"
+          $msixPath = Join-Path $releaseDir $msixName
+          & $makeAppx pack /d $layout /p $msixPath /h SHA256 /o
+          if ($LASTEXITCODE -ne 0) { throw "makeappx.exe failed with exit code $LASTEXITCODE" }
+
+          & $signTool sign /fd SHA256 /sha1 $certThumbprint $msixPath
+          if ($LASTEXITCODE -ne 0) { throw "signtool.exe failed with exit code $LASTEXITCODE" }
+
+          $sig = Get-AuthenticodeSignature -LiteralPath $msixPath
+          if ($null -eq $sig.SignerCertificate -or $sig.SignerCertificate.Thumbprint -cne $certThumbprint) {
+            throw 'The signed MSIX certificate thumbprint does not match.'
+          }
+
+          $feedUri = "https://github.com/$repo/releases/latest/download/WinoMail.appinstaller"
+          $packageUri = "https://github.com/$repo/releases/download/$tag/$msixName"
+          $escapedPublisher = [Security.SecurityElement]::Escape($certSubject)
+          $appInstaller = @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <AppInstaller
+            xmlns="http://schemas.microsoft.com/appx/appinstaller/2018"
+            Version="$version"
+            Uri="$feedUri">
+            <MainPackage
+              Name="$($profile.PackageName)"
+              Publisher="$escapedPublisher"
+              Version="$version"
+              ProcessorArchitecture="x64"
+              Uri="$packageUri" />
+            <UpdateSettings>
+              <OnLaunch HoursBetweenUpdateChecks="0" />
+              <AutomaticBackgroundTask />
+              <ForceUpdateFromAnyVersion>true</ForceUpdateFromAnyVersion>
+            </UpdateSettings>
+          </AppInstaller>
+          "@
+          Set-Content -LiteralPath (Join-Path $releaseDir 'WinoMail.appinstaller') -Value $appInstaller -Encoding utf8
+
+          Copy-Item -LiteralPath 'scripts/release/windows/Install-WinoMail.ps1' -Destination (Join-Path $releaseDir 'Install-WinoMail.ps1') -Force
+
+          $sumsPath = Join-Path $releaseDir 'SHA256SUMS.txt'
+          $sums = Get-ChildItem -LiteralPath $releaseDir -File | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          }
+          Set-Content -LiteralPath $sumsPath -Value $sums -Encoding utf8
+
+          $zipName = "WinoMail-$version-x64.zip"
+          $zipPath = Join-Path $releaseDir $zipName
+          $bundleFiles = @(Get-ChildItem -LiteralPath $releaseDir -File | Sort-Object Name | ForEach-Object { $_.FullName })
+          Compress-Archive -Path $bundleFiles -DestinationPath $zipPath -CompressionLevel Fastest -Force
+
+          $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content -LiteralPath $sumsPath -Value "$zipHash  $zipName" -Encoding utf8
+
+          Get-ChildItem -LiteralPath $releaseDir -File | Format-Table Name, Length -AutoSize
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinoMail-Windows-x64
+          path: ${{ steps.cert.outputs.release_dir }}/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.should_release == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $version = '${{ steps.meta.outputs.version }}'
+          $releaseDir = '${{ steps.cert.outputs.release_dir }}'
+          $draft = '${{ steps.meta.outputs.draft }}' -eq 'true'
+          $prerelease = '${{ steps.meta.outputs.prerelease }}' -eq 'true'
+          $persistent = '${{ steps.cert.outputs.persistent }}' -eq 'true'
+
+          $notes = @(
+            "Wino Mail Fork Windows x64 Release ($version)",
+            "",
+            "- Unlocked Unlimited Accounts, Pro, and Local AI / Magika",
+            "- Standalone BYOK AI (Google Gemini) for Summarize, Translate, Draft Rewrite, Mail Flow / Daily Briefing, and text-only Wino Assistant",
+            "- Automatic updates configured via this repository's ``WinoMail.appinstaller`` feed (activates once published as Latest)",
+            "",
+            "### Installation",
+            "Download and extract ``WinoMail-$version-x64.zip`` (or download all individual files into one folder), then run ``Install-WinoMail.ps1`` in PowerShell to trust the certificate and register automatic updates."
+          )
+          if (-not $persistent) {
+            $notes += ""
+            $notes += "> **Note:** Signed with an ephemeral self-signed certificate because ``WINO_SIGNING_CERT_BASE64`` / ``WINO_SIGNING_CERT_PASSWORD`` secrets are not configured. Re-run ``Install-WinoMail.ps1`` when upgrading across ephemeral certificates, or configure persistent secrets for silent auto-updates."
+          }
+          $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -LiteralPath $notesFile -Value ($notes -join "`n") -Encoding utf8
+
+          $assets = @(Get-ChildItem -LiteralPath $releaseDir -File | ForEach-Object { $_.FullName })
+          $existing = gh release view $tag --repo ${{ github.repository }} 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $assets --clobber --repo ${{ github.repository }}
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $editArgs = @('release', 'edit', $tag, '--notes-file', $notesFile, '--repo', '${{ github.repository }}', "--draft=$($draft.ToString().ToLowerInvariant())", "--prerelease=$($prerelease.ToString().ToLowerInvariant())")
+            & gh @editArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          else {
+            $createArgs = @('release', 'create', $tag, '--repo', '${{ github.repository }}', '--title', "Wino Mail $tag", '--notes-file', $notesFile)
+            if ($draft) { $createArgs += '--draft' }
+            if ($prerelease) { $createArgs += '--prerelease' }
+            $createArgs += $assets
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
