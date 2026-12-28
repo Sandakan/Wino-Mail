@@ -36,7 +36,7 @@ else {
 $appInstallerPath = Join-Path $PSScriptRoot 'WinoMail.appinstaller'
 if (Test-Path -LiteralPath $appInstallerPath -PathType Leaf) {
     Write-Host "Installing Wino Mail with auto-updates from $appInstallerPath..."
-    Add-AppxPackage -AppInstallerFile $appInstallerPath -ForceApplicationShutdown
+    Add-AppxPackage -AppInstallerFile -Path $appInstallerPath -ForceTargetApplicationShutdown
     Write-Host 'Installation complete. Future updates will be checked automatically from GitHub Releases.' -ForegroundColor Green
     exit 0
 }
