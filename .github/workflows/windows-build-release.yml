@@ -2,20 +2,18 @@ name: Windows Build & Release
 
 on:
   push:
-    branches:
-      - '**'
     tags:
       - 'v*'
-  pull_request:
+      - 'beta-*'
   workflow_dispatch:
     inputs:
       create_release:
         description: 'Publish a GitHub Release with the built MSIX and App Installer feed'
         required: false
         type: boolean
-        default: false
+        default: true
       release_tag:
-        description: 'Tag name for the release (e.g. v2.2.26)'
+        description: 'Tag name for the release (e.g. v2.2.23.0 or beta-2.2.24.0)'
         required: false
         type: string
         default: ''
@@ -23,12 +21,16 @@ on:
         description: 'Create the GitHub Release as a draft'
         required: false
         type: boolean
-        default: true
+        default: false
       prerelease:
-        description: 'Mark the created GitHub Release as a prerelease'
+        description: 'Mark the created GitHub Release as a prerelease (automatically true for beta-* tags)'
         required: false
         type: boolean
-        default: true
+        default: false
+
+concurrency:
+  group: windows-release-${{ github.event_name }}-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -106,7 +108,10 @@ jobs:
           [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw
           $manifestVersion = [string]$manifest.Package.Identity.Version
 
-          $isTag = '${{ github.ref }}'.StartsWith('refs/tags/v')
+          $ref = '${{ github.ref }}'
+          $isStableTag = $ref.StartsWith('refs/tags/v')
+          $isBetaTag = $ref.StartsWith('refs/tags/beta-')
+          $isTag = $isStableTag -or $isBetaTag
           $dispatchCreate = '${{ inputs.create_release }}' -eq 'true'
           $shouldRelease = $isTag -or $dispatchCreate
 
@@ -115,26 +120,31 @@ jobs:
           } elseif (-not [string]::IsNullOrWhiteSpace('${{ inputs.release_tag }}')) {
             '${{ inputs.release_tag }}'.Trim()
           } else {
-            "v$(([version]$manifestVersion).ToString(3))"
+            "v$manifestVersion"
           }
 
           $version = $manifestVersion
-          if ($isTag -or -not [string]::IsNullOrWhiteSpace('${{ inputs.release_tag }}')) {
-            $raw = $tag.TrimStart('v')
-            if ($raw -match '^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$') {
-              $version = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
-              if ($manifest.Package.Identity.Version -ne $version) {
-                $manifest.Package.Identity.Version = $version
-                $manifest.Save((Resolve-Path $manifestPath).Path)
-                Write-Host "Updated manifest version to $version from tag $tag"
-              }
+          $raw = $tag -replace '^(beta-|v)', ''
+          if ($raw -match '^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$') {
+            $rev = if ($Matches[4]) { $Matches[4] } else { '0' }
+            $version = "$($Matches[1]).$($Matches[2]).$($Matches[3]).$rev"
+            if ($manifest.Package.Identity.Version -ne $version) {
+              $manifest.Package.Identity.Version = $version
+              $manifest.Save((Resolve-Path $manifestPath).Path)
+              Write-Host "Updated manifest version to $version from tag $tag"
             }
           }
 
-          $draft = if ($isTag) { 'true' } else { '${{ inputs.draft }}' }
-          if ([string]::IsNullOrWhiteSpace($draft)) { $draft = 'true' }
-          $prerelease = if ($isTag) { 'true' } else { '${{ inputs.prerelease }}' }
-          if ([string]::IsNullOrWhiteSpace($prerelease)) { $prerelease = 'true' }
+          $draft = if ($isTag) { 'false' } else { '${{ inputs.draft }}' }
+          if ([string]::IsNullOrWhiteSpace($draft)) { $draft = 'false' }
+          $prerelease = if ($isBetaTag -or $tag.StartsWith('beta-')) {
+            'true'
+          } elseif ($isStableTag) {
+            'false'
+          } else {
+            '${{ inputs.prerelease }}'
+          }
+          if ([string]::IsNullOrWhiteSpace($prerelease)) { $prerelease = 'false' }
 
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -406,12 +416,14 @@ jobs:
           $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           Set-Content -LiteralPath $notesFile -Value ($notes -join "`n") -Encoding utf8
 
+          $isLatest = (-not $draft) -and (-not $prerelease)
           $assets = @(Get-ChildItem -LiteralPath $releaseDir -File | ForEach-Object { $_.FullName })
           $existing = gh release view $tag --repo ${{ github.repository }} 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $assets --clobber --repo ${{ github.repository }}
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $editArgs = @('release', 'edit', $tag, '--notes-file', $notesFile, '--repo', '${{ github.repository }}', "--draft=$($draft.ToString().ToLowerInvariant())", "--prerelease=$($prerelease.ToString().ToLowerInvariant())")
+            if ($isLatest) { $editArgs += '--latest' }
             & gh @editArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
@@ -419,6 +431,7 @@ jobs:
             $createArgs = @('release', 'create', $tag, '--repo', '${{ github.repository }}', '--title', "Wino Mail $tag", '--notes-file', $notesFile)
             if ($draft) { $createArgs += '--draft' }
             if ($prerelease) { $createArgs += '--prerelease' }
+            if ($isLatest) { $createArgs += '--latest' }
             $createArgs += $assets
             & gh @createArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
