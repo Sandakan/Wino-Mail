@@ -1078,7 +1078,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     }
 
     private Task LoadIntelligenceContextAsync()
-        => _intelligence.OnHtmlRendered(_currentRenderedHtml, ViewModel.Subject, ViewModel.FromAddress, ViewModel.CreationDate);
+        => _intelligence.OnHtmlRendered(_currentRenderedHtml, ViewModel.Subject, ViewModel.FromAddress, ViewModel.CreationDate, ViewModel.IsSmimeEncrypted);
 
     private void Intelligence_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -1109,6 +1109,16 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
             case nameof(WinoIntelligenceHeaderPresenter.BriefingFactText):
                 IntelligenceHeader.BriefingFactText = _intelligence.BriefingFactText;
                 SyncLeadBesideSummary();
+                break;
+            case nameof(WinoIntelligenceHeaderPresenter.DeviceSummaryText):
+                IntelligenceHeader.DeviceLineText = _intelligence.DeviceSummaryText;
+                SyncLeadBesideSummary();
+                break;
+            case nameof(WinoIntelligenceHeaderPresenter.IsDeviceSummaryBusy):
+                IntelligenceHeader.IsDeviceLineBusy = _intelligence.IsDeviceSummaryBusy;
+                break;
+            case nameof(WinoIntelligenceHeaderPresenter.IsDeviceSummaryVisible):
+                UpdateIntelligenceCardVisibility();
                 break;
             case nameof(WinoIntelligenceHeaderPresenter.DeadlineText):
                 IntelligenceHeader.DeadlineText = _intelligence.DeadlineText;
@@ -1176,13 +1186,14 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     }
 
     private void SyncLeadBesideSummary()
-        => ViewModel.IsLeadBesideSummary = _intelligence.IsVisible && !string.IsNullOrWhiteSpace(_intelligence.BriefingFactText);
+        => ViewModel.IsLeadBesideSummary = _intelligence.DeviceSummaryText.Length > 0
+            || (_intelligence.IsVisible && !string.IsNullOrWhiteSpace(_intelligence.BriefingFactText));
 
     /// <summary>The card shows while Wino Intelligence is on for the message or the device found something in it.</summary>
     private void UpdateIntelligenceCardVisibility()
     {
         IntelligenceHeader.IsIntelligenceVisible = _intelligence.IsVisible;
-        IntelligenceHeader.Visibility = _intelligence.IsVisible || ViewModel.HasSuggestions ? Visibility.Visible : Visibility.Collapsed;
+        IntelligenceHeader.Visibility = _intelligence.IsVisible || _intelligence.IsDeviceSummaryVisible || ViewModel.HasSuggestions ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void PrimarySuggestion_Click(object sender, RoutedEventArgs e)

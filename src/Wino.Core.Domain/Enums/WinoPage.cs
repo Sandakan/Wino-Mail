@@ -88,5 +88,6 @@ public enum WinoPage
     AccessibilityPage,
     AddCalendarPage,
     MailingListsPage,
-    McpServerPage
+    McpServerPage,
+    OnDeviceAiPage
 }
