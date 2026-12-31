@@ -188,6 +188,8 @@ using WinRT;
 [assembly: GeneratedWinRTExposedExternalType(typeof(RemoteContentRuleViewModel))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(SemanticIndexRangeBucketViewModel))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(TaskStepViewModel))]
+[assembly: GeneratedWinRTExposedExternalType(typeof(SmartSearchPersonItem))]
+[assembly: GeneratedWinRTExposedExternalType(typeof(ObservableCollection<SmartSearchPersonItem>))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(VoiceBrainFactItem))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(WelcomeWizardContext))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(WinoIntelligenceHeaderPresenter))]
@@ -259,7 +261,7 @@ using WinRT;
 [assembly: GeneratedWinRTExposedExternalType(typeof(CommandPaletteOption))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(List<CommandPaletteOption>))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(CommandPaletteSettingsPageViewModel))]
-[assembly: GeneratedWinRTExposedExternalType(typeof(Wino.Mail.ViewModels.DeviceAi.OnDeviceAiPageViewModel))]
+[assembly: GeneratedWinRTExposedExternalType(typeof(Wino.Mail.ViewModels.DeviceAi.OnDeviceAiSettingsViewModel))]
 
 // Items linked to the open message, task or event.
 [assembly: GeneratedWinRTExposedExternalType(typeof(LinkedItemViewModel))]

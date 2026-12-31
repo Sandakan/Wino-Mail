@@ -67,6 +67,7 @@ Values: `yes`, `partial`, `no`, and `?` when the guide does not confirm it (see 
 | [Focused Inbox](feature-guide.md#focused-inbox) | Split the Outlook Inbox into Focused and Other. | yes | yes | yes | yes | yes | yes |
 | [Search](feature-guide.md#search) | Local and online mail search with scope and filters. | yes | yes | yes | yes | yes | yes |
 | [Full-content search](feature-guide.md#full-content-search) | Automatic, with no setting: downloads synchronized mail in the background and searches its full content on the device, with people matched across their addresses and `from:`, `to:`, `cc:`, `bcc:`, `has:attachment` and `filename:` operators. | yes | yes | no | no | no | yes |
+| [Smart Search](feature-guide.md#smart-search) | Ask a question about your mail in the search box and get an answer with the mails it comes from. Needs Wino Intelligence. | yes | yes | no | no | no | yes |
 | [Reading pane and reader](feature-guide.md#reading-pane-and-reader) | Shows the open message, attachments and unsubscribe. | yes | yes | partial | ? | partial | yes |
 | [Copy attachment](feature-guide.md#reading-pane-and-reader) | Copy a received attachment as a file and paste it into a folder or another app. | yes | yes | yes | yes | yes | yes |
 | [Attachment save folder](feature-guide.md#rendering-settings) | Save attachments straight into a chosen folder instead of asking each time. | yes | yes | no | no | no | yes |
@@ -164,15 +165,15 @@ Values: `yes`, `partial`, `no`, and `?` when the guide does not confirm it (see 
 | [Daily briefing](feature-guide.md#daily-briefing) | Daily summary of the messages that matter. | yes | yes | yes | yes | yes | yes |
 | [Summaries and translations](feature-guide.md#summaries-and-translations) | Summarize or translate the open message. | yes | yes | yes | yes | yes | yes |
 | [Rewrite](feature-guide.md#rewrite) | Rewrite a draft for tone and clarity. | yes | yes | yes | yes | ? | yes |
-| [Wino Assistant](feature-guide.md#wino-assistant) | Type or speak requests that Wino carries out. | yes | yes | no | no | no | partial |
-| [What Wino remembers](feature-guide.md#what-wino-remembers) | Review and forget what the assistant remembers. | yes | yes | no | no | no | yes |
+| [Wino Assistant](feature-guide.md#wino-assistant) | Type or speak requests that Wino carries out, and questions that Smart Search answers. | yes | yes | no | no | no | partial |
+| [What Wino remembers](feature-guide.md#what-wino-remembers) | Review, forget and back up what Smart Search and Wino Assistant remember about people, accounts and folders. | yes | yes | no | no | no | yes |
 | [MCP Server](feature-guide.md#mcp-server) | Let AI apps on this computer, such as Claude, read and change mail, calendar and tasks. | yes | yes | no | no | no | yes |
 
 ## Local AI
 
 | Feature | What it is | Windows | macOS | iPhone | iPad | Android | Linux |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [On-Device AI settings](feature-guide.md#on-device-ai-settings) | One page for the AI that runs on the device: Wino's own models and the system's model. | yes | yes | yes | yes | no | partial |
+| [On-Device AI settings](feature-guide.md#on-device-ai-settings) | The switches for the AI that runs on the device, on the AI Features page: Wino's own models and the system's model. | yes | yes | yes | yes | no | partial |
 | [Short summary](feature-guide.md#short-summary) | Free: one line about an opened mail, made by Apple Intelligence or by the Windows AI model on a Copilot+ PC. | yes | yes | yes | yes | no | no |
 | [Wino AI features](feature-guide.md#wino-ai-features) | Pro: one switch for Wino's own small models, built into the app, that run on the device and read all seven languages. | yes | yes | yes | yes | no | yes |
 | [Smart labels on this device](feature-guide.md#smart-labels-on-this-device) | Pro: the local model reads every downloaded mail once and shows smart label chips in the mail list, without Wino Intelligence: categories, the action to take ("Sign", "Reply"), a one-time code to copy and potential junk. | yes | yes | ? | ? | no | yes |

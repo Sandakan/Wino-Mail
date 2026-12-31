@@ -104,18 +104,6 @@
             </controls:SettingsCard.HeaderIcon>
         </controls:SettingsCard>
 
-        <controls:SettingsCard
-            AutomationProperties.AutomationId="AppPreferencesOnDeviceAiSettingsCard"
-            Command="{x:Bind ViewModel.OpenOnDeviceAiCommand}"
-            Description="{x:Bind domain:Translator.OnDeviceAi_Description}"
-            Header="{x:Bind domain:Translator.OnDeviceAi_Title}"
-            IsClickEnabled="True"
-            Visibility="{x:Bind ViewModel.IsOnDeviceAiAvailable, Mode=OneTime}">
-            <controls:SettingsCard.HeaderIcon>
-                <coreControls:WinoFontIcon Icon="Chip" />
-            </controls:SettingsCard.HeaderIcon>
-        </controls:SettingsCard>
-
         <controls:SettingsExpander
             AutomationProperties.AutomationId="AppPreferencesByokAiExpander"
             Description="{x:Bind domain:Translator.SettingsAppPreferences_ByokAi_Description, Mode=OneTime}"

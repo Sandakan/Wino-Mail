@@ -344,7 +344,7 @@ public partial class SettingsPageViewModel : CoreBaseViewModel, IShellMenuOwner
             case WinoPage.VoiceControlSettingsPage:
                 return Translator.VoiceControlSettings_Description;
             case WinoPage.VoiceBrainPage:
-                return Translator.VoiceBrain_Description;
+                return Translator.VoiceBrain_SharedDescription;
             case WinoPage.MailClassificationPage:
                 return Translator.IntelligenceSetup_PageDescription;
             case WinoPage.ProviderSelectionPage:
@@ -357,8 +357,6 @@ public partial class SettingsPageViewModel : CoreBaseViewModel, IShellMenuOwner
                 return Translator.SettingsEmailTemplates_NewTemplateDescription;
             case WinoPage.CustomNotificationSoundsPage:
                 return Translator.NotificationSettings_Mail_Custom_Description;
-            case WinoPage.OnDeviceAiPage:
-                return Translator.OnDeviceAi_Description;
             case WinoPage.ReaderActionsPage:
                 return Translator.ReaderActions_Description;
             case WinoPage.CalendarAccountSettingsPage:

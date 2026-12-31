@@ -456,6 +456,7 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
   - "Filters": "From", "Subject", "File name" (on Android a chip that takes the typed text), "Keywords", "Date", "Read status", "Has attachments", "Flagged".
   - "File name" matches part of an attachment's name in mail whose content is on the device (`MailAttachment`). Online search sends it to Gmail (`filename:`) and Outlook (`attachment:`); other servers return mail with any attachment.
   - Local search first, then online search on the server on request ("Try online search.").
+  - Closing the results also clears the search text and shows the folder again: "Close search" next to the list title (Windows) or on the answer card of Smart Search (macOS, Linux), "Done" in the search bar above the list (macOS, Linux), or Escape in the search box.
 - **Where:**
   - Windows: the search box above the message list.
   - macOS: the toolbar search (Opt+Cmd+F), with a filters popover.
@@ -477,6 +478,17 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
   - Not on iPhone, iPad or Android.
 - **Needs:** A finished first synchronization of the account, a network connection for the download, and an account that does not need attention. Online search is not changed.
 - **Code:** `src/Wino.Mail.Search`, `src/Wino.Core/Services/MimeBackfillService.cs`, `src/Wino.Core/Services/MimeDownloadFailure.cs`, `src/Wino.Core/Services/MimeDownloadCoordinator.cs`, `src/Wino.Services/MimeBackfillStore.cs`, `src/Wino.Mail.ViewModels/MailListPageViewModel.AdvancedSearch.cs`, `src/Wino.Mail.Linux/Views/Mail/MailListView.AdvancedSearch.cs`, `src/Wino.Mail.MacOS/Views/Mail/MailListPageViewController.Search.cs`
+
+### Smart Search
+- **What:** Ask a question in the search box, for example "How much was the car insurance this year?". Options:
+  - A card above the mail list shows the answer in one to three sentences. Below it are only the mails the answer comes from, the most useful first, each with its reason in place of the preview text.
+  - When no mail answers the question, the card says "No mail answers this question".
+  - When a question names a person ("What did Anna tell me last week?"), Wino searches the mail that person sent. If several people have that name, the answer covers all of them and the card asks "Which Anna do you mean?". Your pick gives a new answer and is remembered; the card then shows "Anna: Anna Kowalska", and a click on it opens the list again. "Both" or "All of them" is for that search only. A relation such as "my dad" works when [What Wino remembers](#what-wino-remembers) knows who it is. Who has the name is found on the device.
+  - A question covers all folders of the accounts on screen, without Drafts, Deleted and Junk. The scope and the search filters do not apply to it.
+  - Wino Intelligence turns the question into search words, the index on the device finds the mails, and the text of the best matching mails (at most 40, without quoted replies and signatures) goes to Wino Intelligence to write the answer. The server stores nothing. Attachments never leave the device; only their names, types and sizes are sent.
+- **Where:** The "Smart" pill (sparkle icon) in the mail search box on Windows, macOS and Linux, next to "Local" and "Online". It starts on Enter or the search button, never while you type. Wino Assistant also starts it: a typed or spoken question whose answer is in a mail opens Mail, selects "Smart" and asks the question.
+- **Needs:** Wino Intelligence with "AI provider access" allowed ("Wino Intelligence cannot read your mail" otherwise; smart labels do not have to be set up), a network connection, and mail that is indexed on the device. While Wino still downloads mail, the card says that older mails can be missing. Each question uses a small part of the Wino Intelligence allowance.
+- **Code:** `src/Wino.Services/SmartSearch`, `src/Wino.Mail.ViewModels/MailListPageViewModel.SmartSearch.cs`, `src/Wino.Mail.ViewModels/MailListPageViewModel.SmartSearchPeople.cs`, `IAdvancedSearchService.SearchWordsAsync`, `IAdvancedSearchService.FindSendersAsync`
 
 ### Reading pane and reader
 - **What:** Shows the open message. It includes:
@@ -541,13 +553,13 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 ### Open .eml files and mail links
 - **What:** Open saved .eml files in their own reader window. Wino handles `mailto:` links, which open a new message.
 - **Where:**
-  - Windows: file associations for .eml and .ics; protocols mailto, webcal and webcals.
+  - Windows: file associations for .eml and .ics; protocols mailto, webcal and webcals. Each .eml file opens in its own read-only window, also with no account.
   - macOS: opens .eml, .ics and .vcf from Finder, plus mailto and webcal links.
   - Linux: .eml reader window (other associations unverified).
   - iPhone, iPad: .eml reader sheet.
   - Android: unverified.
 - **Needs:** Nothing.
-- **Code:** `src/Wino.Mail.WinUI/Package.appxmanifest`, `src/Wino.Mail.MacOS/AppDelegate.Activation.cs`
+- **Code:** `src/Wino.Mail.WinUI/Package.appxmanifest`, `src/Wino.Mail.WinUI/App.MailFiles.cs`, `src/Wino.Mail.MacOS/AppDelegate.Activation.cs`
 
 ### Remote content and sender rules
 - **What:** Remote images and content are blocked until you choose "Load once" or add a rule. Settings on this page:
@@ -1183,7 +1195,7 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 - **Code:** `src/Wino.Mail.WinUI/Views/Mail/ComposePage.xaml`, `src/Wino.Mail.Linux/Views/Mail/Compose/ComposeView.Rewrite.cs`
 
 ### Wino Assistant
-- **What:** Type or speak a request ("find a message", "move mail", "add an event or task") and Wino does it from a floating bubble. Settings:
+- **What:** Type or speak a request ("find a message", "move mail", "add an event or task") and Wino does it from a floating bubble. A question whose answer is in a mail, such as "How much was the hotel?", goes to [Smart Search](#smart-search) without a "Yes" first and covers all accounts; "show mails from Anna" stays a normal search, and calendar and task requests work as before. A follow-up question takes its subject from the question before it. Settings:
   - "Voice shortcut", "Typing shortcut".
   - "Microphone" ("Test").
   - "Bubble position" (not on Linux: Wayland lets the compositor place the bubble).
@@ -1197,10 +1209,12 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 - **Code:** `src/Wino.Mail.WinUI/Views/Settings/VoiceControlSettingsPage.xaml`, `src/Wino.Mail.MacOS/AppDelegate.Voice.cs`, `src/Wino.Mail.Linux/Infrastructure/Voice/`, `src/Wino.Mail.Linux/Views/Settings/Intelligence/VoiceControlSettingsPage.cs`
 
 ### What Wino remembers
-- **What:** The assistant's memory of people, accounts, folders and defaults. You can review it, "Forget" items, "Delete everything", and turn on "Sync across devices" (password protected).
-- **Where:** Windows, macOS and Linux: Settings > Wino Intelligence > Wino Assistant > "What Wino remembers".
+- **What:** One memory of people, accounts, folders and defaults for [Smart Search](#smart-search) and [Wino Assistant](#wino-assistant). An answer you give to either of them ("Which Anna do you mean?") is used by both. It holds names, addresses and the words you use for them, never mail text. You can review it, "Forget" items and "Delete everything".
+  - "Back up and sync" keeps an encrypted copy in the Wino Account and uses it on every device where you enter the memory password. Wino cannot read the copy or recover the password.
+  - On a new device the page says "Your Wino Account has a backup", with "Restore" and "Start new". When the backup has another password, the page offers "Enter password" and "Replace backup".
+- **Where:** Windows, macOS and Linux: Settings > Wino Intelligence > "What Wino remembers". The card shows how many items there are and whether they are backed up.
 - **Needs:** Wino Intelligence.
-- **Code:** `src/Wino.Mail.WinUI/Views/Settings/VoiceBrainPage.xaml`, `src/Wino.Mail.Linux/Views/Settings/Intelligence/VoiceBrainPage.cs`
+- **Code:** `src/Wino.Mail.WinUI/Views/Settings/VoiceBrainPage.xaml`, `src/Wino.Mail.MacOS/Views/Settings/VoiceBrainPageViewController.cs`, `src/Wino.Mail.Linux/Views/Settings/Intelligence/VoiceBrainPage.cs`, `src/Wino.Agent.Runtime/Brain`
 
 ### MCP Server
 - **What:** AI apps on the same computer (Claude Code, Claude Desktop, ChatGPT desktop, Codex and others that support MCP) use Wino: find and read mail, write drafts and mail, sort mail, and work with events and tasks. It is off until you turn it on. Settings:
@@ -1212,24 +1226,24 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 - **Approval:** A small window (Windows: next to the system tray; macOS: under the menu bar icon or at the top right; Linux: where the desktop puts it) asks before mail or an invitation goes to another person, and before a large delete or archive and every delete of a draft. It shows the recipients, the mail and the attachments, with "Send", "Don't send" and "Edit in Wino". While Wino is locked, the same window asks for the PIN or Windows Hello, and that also unlocks Wino (macOS has no app lock). If no Wino window is open, Wino locks again 10 minutes after the last request of an AI app.
 - **Checks:** A mail without a recipient, a subject or a body is refused. The "Check before sending" settings apply too. On macOS an AI app cannot name a file by its path: it gives the HTML itself, and the user attaches files.
 - **Where:**
-  - Windows, macOS, Linux: Settings > General > MCP Server.
+  - Windows, macOS, Linux: Settings > General > "AI Features" > "MCP Server".
   - iPhone, iPad, Android: not available.
 - **Needs:** Wino must be running (in the background is enough).
-- **Code:** `src/Wino.Core/Services/Mcp/`, `src/Wino.Mail.ViewModels/Mcp/`, `src/Wino.Mail.WinUI/Services/Mcp/McpApprovalService.cs`, `src/Wino.Mail.WinUI/Views/Mcp/McpApprovalView.xaml`, `src/Wino.Mail.WinUI/Views/Settings/McpServerPage.xaml`, `src/Wino.Mail.MacOS/Infrastructure/Mcp/`, `src/Wino.Mail.MacOS/Views/Mcp/`, `src/Wino.Mail.Linux/Infrastructure/Mcp/`, `src/Wino.Mail.Linux/Views/Mcp/`
+- **Code:** `src/Wino.Core/Services/Mcp/`, `src/Wino.Mail.ViewModels/Mcp/`, `src/Wino.Mail.WinUI/Services/Mcp/McpApprovalService.cs`, `src/Wino.Mail.WinUI/Views/Mcp/McpApprovalView.xaml`, `src/Wino.Mail.WinUI/Views/Settings/AiFeaturesPage.xaml`, `src/Wino.Mail.MacOS/Infrastructure/Mcp/`, `src/Wino.Mail.MacOS/Views/Mcp/`, `src/Wino.Mail.Linux/Infrastructure/Mcp/`, `src/Wino.Mail.Linux/Views/Mcp/`
 
 ---
 
 ## Local AI
 
 ### On-Device AI settings
-- **What:** One page for the AI that runs on the device. A message at the top says why the system's model cannot run, when it cannot. "Wino AI" holds the switch for [Wino AI features](#wino-ai-features). "Apple Intelligence" or "Copilot+ PC" holds the switch for the system's model ("Use Apple Intelligence" or "Use the Windows AI model") and one switch per feature, today "Short summary". Both are on by default and work only when the model is there. A device that cannot have the model shows no such section. A message above the switches names the accounts where Wino Intelligence is on; when it is on for every account, the switches are disabled and keep their values.
+- **What:** The first part of the "AI Features" page, for the AI that runs on the device; the [MCP Server](#mcp-server) is the second part. A message at the top says why the system's model cannot run, when it cannot. "Wino AI features" is the switch for [Wino AI features](#wino-ai-features). Below it are the switch for the system's model ("Use Apple Intelligence" or "Use the Windows AI model") and one switch per feature, today "Short summary". Both are on by default and work only when the model is there. A device that cannot have the model does not show these switches. A message above the switches names the accounts where Wino Intelligence is on; when it is on for every account, the switches are disabled and keep their values.
 - **Where:**
-  - Windows, macOS, iPhone and iPad: Settings > General > "On-Device AI".
-  - Linux: the same place, with only the "Wino AI" part.
+  - Windows, macOS, iPhone and iPad: Settings > General > "AI Features".
+  - Linux: the same place, with only the "Wino AI features" switch.
   - Android: no.
-  - Windows and macOS also show a tip at the Wino Account button, "On-device AI is available", when the model must be downloaded: "Open On-Device AI" and "Don't ask me again". It shows once per app start.
+  - Windows and macOS also show a tip at the Wino Account button, "On-device AI is available", when the model must be downloaded: "Open AI Features" and "Don't ask me again". It shows once per app start.
 - **Needs:** Nothing for the page. On Windows, "Download" gets the Windows AI model; Wino never starts the download without a click. On Apple devices the system downloads the model when Apple Intelligence is on.
-- **Code:** `src/Wino.Mail.ViewModels/DeviceAi/OnDeviceAiPageViewModel.cs`, `src/Wino.Mail.WinUI/Views/Settings/OnDeviceAiPage.xaml`, `src/Wino.Mail.WinUI/ShellWindow.DeviceAiTip.cs`, `src/Wino.Mail.MacOS/Views/Settings/OnDeviceAiPageViewController.cs`, `src/Wino.Mail.MacOS/Views/WinoAppShellViewController.DeviceAiTip.cs`, `src/Wino.Mail.UIKit/Views/Settings/OnDeviceAiPageViewController.cs`, `src/Wino.Mail.Linux/Views/Settings/OnDeviceAiPage.cs`
+- **Code:** `src/Wino.Mail.ViewModels/DeviceAi/OnDeviceAiSettingsViewModel.cs`, `src/Wino.Mail.WinUI/Views/Settings/AiFeaturesPage.xaml`, `src/Wino.Mail.WinUI/ShellWindow.DeviceAiTip.cs`, `src/Wino.Mail.MacOS/Views/Settings/AiFeaturesPageViewController.cs`, `src/Wino.Mail.MacOS/Views/WinoAppShellViewController.DeviceAiTip.cs`, `src/Wino.Mail.UIKit/Views/Settings/AiFeaturesPageViewController.cs`, `src/Wino.Mail.Linux/Views/Settings/AiFeaturesPage.cs`
 
 ### Short summary
 - **What:** One line about the opened message in the reader header, made on the device by the system's own AI model. The row shows "Summarizing..." while the model works. The row has only the icon and the line; a click opens the full line when it is cut. The line is in the language of the message. Wino reads the newest message without the quoted history, only when the message is opened. Drafts, junk, encrypted and very short messages get no line, and a message the model cannot summarize shows no row and no error. No mail leaves the device.
@@ -1240,10 +1254,10 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 ### Wino AI features
 - **What:** One switch, "Wino AI features" ("Wino's own small language model runs on this device to read dates, times and details in what you type and read."), on by default. It turns Wino's on-device models on or off; today it covers the attachment content check, the dates found in messages and the checks when you send. The text model is built into the app and reads all seven supported languages (English, Turkish, German, Russian, Spanish, French and Italian) at once, so there is no language choice and nothing is downloaded. Nothing is sent to a server and there is no consent dialog. When the device cannot run the models the card shows "Wino AI features aren't supported on this device." (warning) or "Wino AI features couldn't start on this device." (error), and the switch is disabled. Without Pro the page shows "Wino AI features need Wino Mail Pro" with "See plans", and the switch is off and disabled.
 - **Where:**
-  - Windows, macOS (Apple silicon), Linux (x64), iPhone and iPad: Settings > General > "On-Device AI" > "Wino AI features".
+  - Windows, macOS (Apple silicon), Linux (x64), iPhone and iPad: Settings > General > "AI Features" > "Wino AI features".
   - Android: no.
 - **Needs:** Wino Pro (see [Free vs paid](#free-vs-paid)), and a device that can run ONNX Runtime: Windows x64 or ARM64, macOS on Apple silicon, Linux x64, iPhone and iPad. The models ship inside the app (`Models/Nlu` for the text model, about 37 MB, and `Models/Magika`); Android ships neither. Opening the page checks the device without loading the runtime, so a device that cannot run it shows the message right away; a runtime that fails to load shows it after the first use. Turning the switch off stops a running analysis and unloads the models at once, and nothing loads them again until it is on; Windows also unloads them when it reports high memory use, and macOS when the system reports memory pressure.
-- **Code:** `src/Wino.Mail.Rendering.Apple/MailEngineMemoryPressure.cs`, `src/Wino.Mail.ViewModels/DeviceAi/OnDeviceAiPageViewModel.cs`, `src/Wino.Services/LocalAi/WinoAiServices.cs`, `src/Wino.Services/LocalAi/LocalAiAvailability.cs`, `src/Wino.Services/LocalAi/WinoAiRuntimeState.cs`, `src/Wino.Services/LocalAi/LocalAiService.cs`, `src/Wino.Mail.WinUI/App.LocalAi.cs`, the Wino.AI packages (repository Wino-AI)
+- **Code:** `src/Wino.Mail.Rendering.Apple/MailEngineMemoryPressure.cs`, `src/Wino.Mail.ViewModels/DeviceAi/OnDeviceAiSettingsViewModel.cs`, `src/Wino.Services/LocalAi/WinoAiServices.cs`, `src/Wino.Services/LocalAi/LocalAiAvailability.cs`, `src/Wino.Services/LocalAi/WinoAiRuntimeState.cs`, `src/Wino.Services/LocalAi/LocalAiService.cs`, `src/Wino.Mail.WinUI/App.LocalAi.cs`, the Wino.AI packages (repository Wino-AI)
 
 ### Smart labels on this device
 - **What:** Wino's local model reads every mail whose content is downloaded, once, and stores what it found: the smart labels Finance, Newsletter, Receipt, Security, Shipping, Social and Travel, and the dates, times, people and places in the current message. The mail list shows the labels as the same chips Wino Intelligence uses; when Intelligence later processes a message, its labels replace the local ones. Mail Wino Intelligence is going to classify gets no local labels, only its dates, people and places: that is mail in a folder the account reads for "Smart labels" or "Briefing" (Windows setup) or under "What gets indexed" of an account with Smart Labels indexing on and "New mail" set to "Automatic" (other platforms), while the subscription is active and its monthly allowance is not used up. On-demand accounts, other folders and users without Intelligence keep local labels; when indexing is turned off, a folder leaves the selection or the subscription or allowance ends, the next catch-up pass gives that mail its local labels. Mail already on the device is read by a catch-up pass a few minutes after the app starts (and once more after an app update brings a new model); new mail is read about 10 seconds after it is downloaded, in batches. The model is loaded only while a batch runs and is dropped when the batch ends; opening a mail that was read never loads it again. Important, priority and the daily briefing stay with Wino Intelligence. With a model that has the action heads (after pack-v13), mail the model says needs action (required, or required under a condition) gets the Action label, shown as a chip with the action as a short verb ("Sign", "Reply", "Verify"…; "Action required" when the model is unsure of the type and for pay, update details and approve, which misled on real mail; tooltip "Action required: Sign"), in warning colours when the action is required. A mail with a one-time code the model is sure of shows a "Copy code" chip (copy glyph) in place of the action chip, or first among its labels when it has no action; the chip only shows that there is a code (list chips cannot be clicked) and the reader header's Copy code button copies it. Mail the model thinks is spam, a scam or phishing shows only a "Potential junk" chip (shield glyph, warning colours) and no other chip. Both apply only to mail with local labels; Intelligence's labels show as before. Settings > (account) > Mail classification has a "Potential junk" switch beside the other indicators (on by default); turning it off hides the junk chip, and junk mail then shows no chips.
@@ -1454,7 +1468,7 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
   - macOS: compose only, on Apple silicon.
   - iPhone and iPad: compose only.
   - Android and Linux: no.
-- **Needs:** Pro, and Wino AI features on where the switch exists (Settings > General > "On-Device AI"). Without Pro there is no check on any platform.
+- **Needs:** Pro, and Wino AI features on where the switch exists (Settings > General > "AI Features"). Without Pro there is no check on any platform.
 - **Code:** `src/Wino.Services/ContentTypeDetectionService.cs` (Magika from the Wino.AI package), `src/Wino.Services/AttachmentFileService.cs`, `src/Wino.Mail.ViewModels/Common/Attachments/AttachmentViewModelBase.cs`
 
 ### Privacy & security page
