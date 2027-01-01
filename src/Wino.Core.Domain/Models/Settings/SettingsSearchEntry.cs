@@ -458,7 +458,15 @@ public static class SettingsNavigationInfoProvider
                 WinoIconGlyph.Key,
                 searchKeywords: Translator.SettingsAppPreferences_ByokAi_SearchKeywords,
                 id: SettingsSearchIds.Setting(nameof(Interfaces.IByokAiService)),
-                kind: SettingsSearchEntryKind.Page)
+                kind: SettingsSearchEntryKind.Page),
+            new(WinoPage.AboutPage,
+                Translator.SettingsAbout_Updates_Title,
+                Translator.SettingsAbout_Updates_Description,
+                WinoIconGlyph.ArrowDownload,
+                searchKeywords: Translator.SettingsAbout_Updates_SearchKeywords,
+                id: SettingsSearchIds.Setting(nameof(Interfaces.IMicrosoftStoreService)),
+                kind: SettingsSearchEntryKind.Page,
+                availability: PlatformSetting.StoreUpdateNotifications)
         ];
     }
 

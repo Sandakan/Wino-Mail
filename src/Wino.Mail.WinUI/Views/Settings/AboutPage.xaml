@@ -1,4 +1,4 @@
-﻿<viewsAbstract:AboutPageAbstract
+<viewsAbstract:AboutPageAbstract
     x:Class="Wino.Mail.WinUI.Views.Settings.AboutPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -36,6 +36,112 @@
             HorizontalAlignment="Center"
             Style="{StaticResource BodyTextBlockStyle}"
             Text="{x:Bind domain:Translator.SettingsAboutWino_AppDescription}" />
+
+        <controls:SettingsExpander
+            AutomationProperties.AutomationId="AboutPageUpdatesExpander"
+            Description="{x:Bind ViewModel.UpdateStatusText, Mode=OneWay}"
+            Header="{x:Bind domain:Translator.SettingsAbout_Updates_Title, Mode=OneTime}"
+            IsExpanded="True"
+            Visibility="{x:Bind ViewModel.IsAppUpdateSupported, Mode=OneTime}">
+            <controls:SettingsExpander.HeaderIcon>
+                <coreControls:WinoFontIcon Icon="ArrowDownload" />
+            </controls:SettingsExpander.HeaderIcon>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button
+                    AutomationProperties.AutomationId="AboutPageCancelUpdateButton"
+                    Command="{x:Bind ViewModel.CancelUpdateCommand}"
+                    Content="{x:Bind domain:Translator.Buttons_Cancel, Mode=OneTime}"
+                    Visibility="{x:Bind ViewModel.CanCancelUpdate, Mode=OneWay}" />
+                <Button
+                    AutomationProperties.AutomationId="AboutPageInstallUpdateButton"
+                    Command="{x:Bind ViewModel.InstallUpdateCommand}"
+                    Content="{x:Bind domain:Translator.SettingsAbout_Updates_InstallButton, Mode=OneTime}"
+                    Style="{ThemeResource AccentButtonStyle}"
+                    Visibility="{x:Bind ViewModel.CanInstallUpdate, Mode=OneWay}" />
+                <Button
+                    AutomationProperties.AutomationId="AboutPageCheckUpdatesButton"
+                    Command="{x:Bind ViewModel.CheckForUpdatesCommand}"
+                    Content="{x:Bind domain:Translator.SettingsAbout_Updates_CheckButton, Mode=OneTime}"
+                    IsEnabled="{x:Bind ViewModel.CanCheckForUpdates, Mode=OneWay}" />
+            </StackPanel>
+            <controls:SettingsExpander.Items>
+                <controls:SettingsCard
+                    HorizontalContentAlignment="Stretch"
+                    AutomationProperties.AutomationId="AboutPageUpdateProgressCard"
+                    ContentAlignment="Vertical"
+                    Visibility="{x:Bind ViewModel.IsUpdateProgressVisible, Mode=OneWay}">
+                    <StackPanel Spacing="6">
+                        <ProgressBar
+                            AutomationProperties.AutomationId="AboutPageUpdateProgressBar"
+                            AutomationProperties.Name="{x:Bind ViewModel.UpdateProgressDetailText, Mode=OneWay}"
+                            IsIndeterminate="{x:Bind ViewModel.IsUpdateProgressIndeterminate, Mode=OneWay}"
+                            Maximum="100"
+                            Minimum="0"
+                            Value="{x:Bind ViewModel.UpdateProgressValue, Mode=OneWay}" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind ViewModel.UpdateProgressDetailText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    HorizontalContentAlignment="Stretch"
+                    AutomationProperties.AutomationId="AboutPageUpdateStatusCard"
+                    ContentAlignment="Vertical"
+                    Visibility="{x:Bind ViewModel.IsUpdateSuccess, Mode=OneWay}">
+                    <InfoBar
+                        AutomationProperties.AutomationId="AboutPageUpdateSuccessInfoBar"
+                        IsClosable="False"
+                        IsOpen="{x:Bind ViewModel.IsUpdateSuccess, Mode=OneWay}"
+                        Message="{x:Bind ViewModel.UpdateInfoBarMessage, Mode=OneWay}"
+                        Severity="Success" />
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    HorizontalContentAlignment="Stretch"
+                    AutomationProperties.AutomationId="AboutPageUpdateErrorCard"
+                    ContentAlignment="Vertical"
+                    Visibility="{x:Bind ViewModel.IsUpdateError, Mode=OneWay}">
+                    <StackPanel Spacing="8">
+                        <InfoBar
+                            AutomationProperties.AutomationId="AboutPageUpdateErrorInfoBar"
+                            IsClosable="False"
+                            IsOpen="{x:Bind ViewModel.IsUpdateError, Mode=OneWay}"
+                            Message="{x:Bind ViewModel.UpdateInfoBarMessage, Mode=OneWay}"
+                            Severity="Error" />
+                        <Button
+                            HorizontalAlignment="Left"
+                            AutomationProperties.AutomationId="AboutPageOpenReleasePageErrorButton"
+                            Command="{x:Bind ViewModel.OpenUpdateReleasePageCommand}"
+                            Content="{x:Bind domain:Translator.SettingsAbout_Updates_OpenReleaseButton, Mode=OneTime}"
+                            Visibility="{x:Bind ViewModel.HasReleaseUrl, Mode=OneWay}" />
+                    </StackPanel>
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    AutomationProperties.AutomationId="AboutPageUpdateReleaseLinkCard"
+                    Description="{x:Bind ViewModel.UpdateInfoBarMessage, Mode=OneWay}"
+                    Header="{x:Bind domain:Translator.SettingsAbout_Updates_OpenReleaseButton, Mode=OneTime}"
+                    Visibility="{x:Bind ViewModel.IsUpdateAvailable, Mode=OneWay}">
+                    <Button
+                        AutomationProperties.AutomationId="AboutPageOpenReleasePageButton"
+                        Command="{x:Bind ViewModel.OpenUpdateReleasePageCommand}"
+                        Content="{x:Bind domain:Translator.SettingsAbout_Updates_OpenReleaseButton, Mode=OneTime}" />
+                </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    AutomationProperties.AutomationId="AboutPageIncludeBetaCard"
+                    Description="{x:Bind domain:Translator.SettingsAbout_Updates_IncludeBeta_Description, Mode=OneTime}"
+                    Header="{x:Bind domain:Translator.SettingsAbout_Updates_IncludeBeta_Title, Mode=OneTime}">
+                    <ToggleSwitch
+                        AutomationProperties.AutomationId="AboutPageIncludeBetaToggleSwitch"
+                        AutomationProperties.Name="{x:Bind domain:Translator.SettingsAbout_Updates_IncludeBeta_Title, Mode=OneTime}"
+                        IsOn="{x:Bind ViewModel.IncludeBetaAppUpdates, Mode=TwoWay}" />
+                </controls:SettingsCard>
+            </controls:SettingsExpander.Items>
+        </controls:SettingsExpander>
 
         <accessibilityControls:WinoSettingsCard
             AutomationProperties.AutomationId="AboutPageWhatsNewSettingsCard"

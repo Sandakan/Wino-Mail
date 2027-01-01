@@ -38,6 +38,9 @@ public interface IPreferencesService : INotifyPropertyChanged
     /// </summary>
     bool IsStoreUpdateNotificationsEnabled { get; set; }
 
+    /// <summary>Setting: Whether the Windows fork updater includes GitHub beta pre-releases.</summary>
+    bool IncludeBetaAppUpdates { get; set; }
+
     /// <summary>
     /// Setting: App modes the user removed from the mode switcher. A mode no account provides
     /// is hidden regardless; this only covers modes the accounts would otherwise offer.

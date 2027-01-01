@@ -1160,6 +1160,12 @@ public partial class PreferencesService(IConfigurationService configurationServi
         }
     }
 
+    public bool IncludeBetaAppUpdates
+    {
+        get => _configurationService.Get(nameof(IncludeBetaAppUpdates), false);
+        set => SetPropertyAndSave(nameof(IncludeBetaAppUpdates), value);
+    }
+
     public bool IsSystemTrayIconEnabled
     {
         get => AppCloseBehavior == AppCloseBehavior.RunInBackgroundWithTrayIcon;

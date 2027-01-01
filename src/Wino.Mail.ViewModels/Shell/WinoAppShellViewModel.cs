@@ -14,6 +14,7 @@ using Wino.Core.Domain.Interfaces;
 using Wino.Core.Domain.Models;
 using Wino.Core.Domain.Models.Accounts;
 using Wino.Core.Domain.Models.Navigation;
+using Wino.Core.Domain.Models.Updates;
 using Wino.Mail.ViewModels;
 using Wino.Core.Domain.Messaging.Client.Navigation;
 using Wino.Mail.ViewModels.Calendar;
@@ -462,9 +463,9 @@ public sealed partial class WinoAppShellViewModel : CoreBaseViewModel, IShellVie
 
         try
         {
-            var hasAvailableUpdate = await _storeService.RefreshAvailabilityAsync();
+            var result = await _storeService.CheckForUpdatesAsync(PreferencesService.IncludeBetaAppUpdates);
 
-            if (_isShutdown || !hasAvailableUpdate || !PreferencesService.IsStoreUpdateNotificationsEnabled)
+            if (_isShutdown || !result.IsUpdateAvailable || !PreferencesService.IsStoreUpdateNotificationsEnabled)
                 return;
 
             await ExecuteUIThreadAsync(() =>
@@ -473,8 +474,7 @@ public sealed partial class WinoAppShellViewModel : CoreBaseViewModel, IShellVie
                     return Task.CompletedTask;
 
                 _hasShownStoreUpdatePrompt = true;
-                // The Store reports only the installed package of an update, never the offered version.
-                StoreUpdateCardMessage = Translator.Notifications_AppUpdateAvailableMessage;
+                StoreUpdateCardMessage = AppUpdateProgressFormatter.FormatAvailable(result);
                 IsStoreUpdateDontAskAgainChecked = false;
                 IsStoreUpdateCardVisible = true;
 
@@ -500,23 +500,39 @@ public sealed partial class WinoAppShellViewModel : CoreBaseViewModel, IShellVie
         IsStoreUpdateInstalling = true;
         IsStoreUpdateProgressIndeterminate = true;
         StoreUpdateProgress = 0;
-        StoreUpdateCardMessage = Translator.Notifications_AppUpdateInstallingMessage;
+        StoreUpdateCardMessage = Translator.SettingsAbout_Updates_Checking;
+        string? failureMessage = null;
 
-        var progress = new Progress<double>(value =>
+        var progress = new Progress<AppUpdateProgress>(update =>
         {
-            IsStoreUpdateProgressIndeterminate = false;
-            StoreUpdateProgress = value;
+            if (update.Percentage >= 0)
+            {
+                IsStoreUpdateProgressIndeterminate = false;
+                StoreUpdateProgress = Math.Clamp(update.Percentage, 0, 100);
+            }
+            else
+            {
+                IsStoreUpdateProgressIndeterminate = true;
+            }
+
+            var message = AppUpdateProgressFormatter.FormatProgress(update);
+            if (!string.IsNullOrWhiteSpace(message))
+                StoreUpdateCardMessage = message;
+
+            if (update.Stage == AppUpdateStage.Failed)
+                failureMessage = message;
         });
 
         var isInstalled = false;
 
         try
         {
-            isInstalled = await _storeService.StartUpdateAsync(progress);
+            isInstalled = await _storeService.StartUpdateAsync(progress, PreferencesService.IncludeBetaAppUpdates);
         }
         catch (Exception ex)
         {
             _logger.CaptureException(ex, nameof(InstallStoreUpdateAsync));
+            failureMessage = string.Format(System.Globalization.CultureInfo.CurrentCulture, Translator.SettingsAbout_Updates_Failed, ex.Message);
         }
 
         // A successful install closes the app, so reaching here usually means nothing was installed.
@@ -524,7 +540,9 @@ public sealed partial class WinoAppShellViewModel : CoreBaseViewModel, IShellVie
             return;
 
         IsStoreUpdateInstalling = false;
-        StoreUpdateCardMessage = Translator.Notifications_AppUpdateFailedMessage;
+        StoreUpdateCardMessage = string.IsNullOrWhiteSpace(failureMessage)
+            ? Translator.Notifications_AppUpdateFailedMessage
+            : failureMessage;
     }
 
     [RelayCommand]

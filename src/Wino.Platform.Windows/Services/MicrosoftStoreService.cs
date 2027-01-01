@@ -8,6 +8,7 @@ using Windows.Services.Store;
 using Wino.Core.Domain;
 using Wino.Core.Domain.Interfaces;
 using Wino.Core.Domain.Models.Accounts;
+using Wino.Core.Domain.Models.Updates;
 using Wino.Platform.Windows;
 using Wino.Platform.Windows.Interfaces;
 using Wino.Platform.Windows.Models;
@@ -58,6 +59,10 @@ public sealed class MicrosoftStoreService : IMicrosoftStoreService
     private int _isInstalling;
 
     public bool HasAvailableUpdate { get; private set; }
+
+    public bool IsAppUpdateInProgress => Volatile.Read(ref _isInstalling) != 0;
+
+    public AppUpdateCheckResult LastUpdateCheckResult { get; private set; }
 
     public MicrosoftStoreService(IConfigurationService configurationService,
                                  IWinoLogger logger,
@@ -352,39 +357,60 @@ public sealed class MicrosoftStoreService : IMicrosoftStoreService
     #region Updates
 
     public async Task<bool> RefreshAvailabilityAsync()
+        => (await CheckForUpdatesAsync().ConfigureAwait(false)).IsUpdateAvailable;
+
+    public async Task<AppUpdateCheckResult> CheckForUpdatesAsync(bool includePreReleases = false, CancellationToken cancellationToken = default)
     {
-        await _operationSemaphore.WaitAsync().ConfigureAwait(false);
+        await _operationSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var currentVersion = GetCurrentVersionString();
 
         try
         {
             switch (_nativeAppService.Distribution)
             {
                 case WindowsAppDistribution.Sideload:
-                    HasAvailableUpdate = await AppInstallerUpdater.IsUpdateAvailableAsync();
-                    return HasAvailableUpdate;
                 case WindowsAppDistribution.Beta:
+                {
+                    var result = await AppInstallerUpdater.CheckForUpdatesAsync(includePreReleases, cancellationToken).ConfigureAwait(false);
+                    HasAvailableUpdate = result.IsUpdateAvailable;
+                    LastUpdateCheckResult = result;
+                    return result;
+                }
                 case WindowsAppDistribution.Debug:
-                    return false;
+                {
+                    var debugResult = new AppUpdateCheckResult(false, currentVersion, null, includePreReleases, null, null, DateTimeOffset.UtcNow);
+                    LastUpdateCheckResult = debugResult;
+                    return debugResult;
+                }
             }
 
             var updates = await RunOnMainWindowAsync(async context =>
                 await context.GetAppAndOptionalStorePackageUpdatesAsync());
             HasAvailableUpdate = updates?.Count > 0;
-
-            return HasAvailableUpdate;
+            var storeResult = new AppUpdateCheckResult(HasAvailableUpdate, currentVersion, null, false, null, null, DateTimeOffset.UtcNow);
+            LastUpdateCheckResult = storeResult;
+            return storeResult;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex) when (IsExpectedStoreUnavailableError(ex))
         {
             // The Store is unreachable, its service is disabled, or the package is not Store-installed.
             // These are environment states, not defects; keep them out of crash reporting.
             Serilog.Log.Warning("Store update check is unavailable (HRESULT 0x{HResult:X8}).", ex.HResult);
-            return false;
+            var unavailable = new AppUpdateCheckResult(false, currentVersion, null, includePreReleases, null, ex.Message, DateTimeOffset.UtcNow);
+            LastUpdateCheckResult = unavailable;
+            return unavailable;
         }
         catch (Exception ex)
         {
-            _logger.CaptureException(ex, nameof(RefreshAvailabilityAsync));
+            _logger.CaptureException(ex, nameof(CheckForUpdatesAsync));
             // An unsuccessful check does not invalidate the last successful snapshot.
-            return false;
+            var failed = new AppUpdateCheckResult(false, currentVersion, null, includePreReleases, null, ex.Message, DateTimeOffset.UtcNow);
+            LastUpdateCheckResult = failed;
+            return failed;
         }
         finally
         {
@@ -397,13 +423,28 @@ public sealed class MicrosoftStoreService : IMicrosoftStoreService
     private static bool IsExpectedStoreUnavailableError(Exception exception)
         => unchecked((uint)exception.HResult) is 0x803FB112u or 0x80070422u or 0x80070002u;
 
-    public async Task<bool> StartUpdateAsync(IProgress<double>? progress = null)
+    public Task<bool> StartUpdateAsync(IProgress<double> progress = null)
+    {
+        IProgress<AppUpdateProgress> adapter = progress == null
+            ? null
+            : new Progress<AppUpdateProgress>(update =>
+            {
+                if (update.Percentage >= 0)
+                    progress.Report(update.Percentage);
+            });
+        return StartUpdateAsync(adapter, includePreReleases: false, CancellationToken.None);
+    }
+
+    public async Task<bool> StartUpdateAsync(
+        IProgress<AppUpdateProgress> progress,
+        bool includePreReleases = false,
+        CancellationToken cancellationToken = default)
     {
         // A legacy toast and the shell prompt can both request installation.
         if (Interlocked.CompareExchange(ref _isInstalling, 1, 0) != 0)
             return false;
 
-        await _operationSemaphore.WaitAsync().ConfigureAwait(false);
+        await _operationSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         // Installing closes every process of the package. Without a restart registration a desktop
         // app stays closed, which users read as the update button doing nothing.
@@ -415,7 +456,8 @@ public sealed class MicrosoftStoreService : IMicrosoftStoreService
             isCompleted = _nativeAppService.Distribution switch
             {
                 WindowsAppDistribution.Store => await InstallStoreUpdateAsync(progress),
-                WindowsAppDistribution.Sideload => await AppInstallerUpdater.InstallAsync(progress, _logger),
+                WindowsAppDistribution.Sideload or WindowsAppDistribution.Beta
+                    => await AppInstallerUpdater.InstallAsync(progress, includePreReleases, _logger, cancellationToken),
                 _ => false
             };
 
@@ -424,9 +466,19 @@ public sealed class MicrosoftStoreService : IMicrosoftStoreService
 
             return isCompleted;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            progress?.Report(new AppUpdateProgress(AppUpdateStage.Cancelled, Percentage: -1));
+            return false;
+        }
         catch (Exception ex)
         {
             _logger.CaptureException(ex, nameof(StartUpdateAsync));
+            progress?.Report(new AppUpdateProgress(
+                AppUpdateStage.Failed,
+                Percentage: -1,
+                ErrorMessage: ex.Message,
+                ErrorCode: $"0x{unchecked((uint)ex.HResult):X8}"));
             return false;
         }
         finally
@@ -440,7 +492,7 @@ public sealed class MicrosoftStoreService : IMicrosoftStoreService
         }
     }
 
-    private Task<bool> InstallStoreUpdateAsync(IProgress<double>? progress)
+    private Task<bool> InstallStoreUpdateAsync(IProgress<AppUpdateProgress> progress)
         => RunOnMainWindowAsync(async context =>
         {
             var updates = await context.GetAppAndOptionalStorePackageUpdatesAsync();
@@ -461,13 +513,21 @@ public sealed class MicrosoftStoreService : IMicrosoftStoreService
             // PackageDownloadProgress reaches 0.8 when the download ends and 1.0 after installation.
             var storeProgress = progress == null
                 ? null
-                : new Progress<StorePackageUpdateStatus>(status => progress.Report(Math.Min(status.PackageDownloadProgress / 0.8, 1) * 100));
+                : new Progress<StorePackageUpdateStatus>(status =>
+                    progress.Report(new AppUpdateProgress(
+                        AppUpdateStage.Installing,
+                        Percentage: Math.Min(status.PackageDownloadProgress / 0.8, 1) * 100)));
 
             var result = storeProgress == null ? await operation : await operation.AsTask(storeProgress);
             var isCompleted = result?.OverallState == StorePackageUpdateState.Completed;
 
             if (!isCompleted && result != null)
             {
+                Serilog.Log.Warning(
+                    "Store update installation did not complete (state={OverallState}, canSilent={CanSilent}).",
+                    result.OverallState,
+                    context.CanSilentlyDownloadStorePackageUpdates);
+
                 _logger.TrackEvent("Store update installation did not complete", new Dictionary<string, string>
                 {
                     { nameof(result.OverallState), result.OverallState.ToString() },
@@ -477,6 +537,12 @@ public sealed class MicrosoftStoreService : IMicrosoftStoreService
 
             return isCompleted;
         });
+
+    private static string GetCurrentVersionString()
+    {
+        var v = Package.Current.Id.Version;
+        return $"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}";
+    }
 
     #endregion
 
