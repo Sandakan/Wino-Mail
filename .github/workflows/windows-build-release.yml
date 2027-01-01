@@ -398,6 +398,7 @@ jobs:
           $draft = '${{ steps.meta.outputs.draft }}' -eq 'true'
           $prerelease = '${{ steps.meta.outputs.prerelease }}' -eq 'true'
           $persistent = '${{ steps.cert.outputs.persistent }}' -eq 'true'
+          $repo = '${{ github.repository }}'
 
           $notes = @(
             "Wino Mail Fork Windows x64 Release ($version)",
@@ -407,11 +408,13 @@ jobs:
             "- Automatic updates configured via this repository's ``WinoMail.appinstaller`` feed (activates once published as Latest)",
             "",
             "### Installation",
-            "Download and extract ``WinoMail-$version-x64.zip`` (or download all individual files into one folder), then run ``Install-WinoMail.ps1`` in PowerShell to trust the certificate and register automatic updates."
+            "See the [Windows Installation Guide](https://github.com/$repo/blob/main/scripts/release/windows/INSTALL.md) for step-by-step instructions (including **GUI installation without PowerShell** and troubleshooting).",
+            "",
+            "Quick summary: download and extract ``WinoMail-$version-x64.zip``, import ``WinoMail-Fork.cer`` into **Local Machine → Trusted People**, then double-click ``WinoMail.appinstaller`` (or ``WinoMail-$version-x64.msix``). You can also optionally run ``Install-WinoMail.ps1`` in PowerShell."
           )
           if (-not $persistent) {
             $notes += ""
-            $notes += "> **Note:** Signed with an ephemeral self-signed certificate because ``WINO_SIGNING_CERT_BASE64`` / ``WINO_SIGNING_CERT_PASSWORD`` secrets are not configured. Re-run ``Install-WinoMail.ps1`` when upgrading across ephemeral certificates, or configure persistent secrets for silent auto-updates."
+            $notes += "> **Note:** Signed with an ephemeral self-signed certificate because ``WINO_SIGNING_CERT_BASE64`` / ``WINO_SIGNING_CERT_PASSWORD`` secrets are not configured. Re-import ``WinoMail-Fork.cer`` (or re-run ``Install-WinoMail.ps1``) when upgrading across ephemeral certificates, or configure persistent secrets for silent auto-updates."
           }
           $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           Set-Content -LiteralPath $notesFile -Value ($notes -join "`n") -Encoding utf8
