@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
@@ -232,6 +233,155 @@ public sealed class ByokAiService : IByokAiService
         return JsonSerializer.Deserialize(json, GeminiJsonContext.Default.AssistantComposeResult)
             ?? throw new InvalidOperationException("Assistant compose response was empty.");
     }
+
+    public async Task<SmartSearchPlanDto> PlanSmartSearchAsync(
+        SmartSearchPlanRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var (provider, apiKey, settings) = ResolveActive();
+        var (system, user) = ByokPromptTemplates.BuildSmartSearchPlan(request);
+        var json = await _rateLimiter.ExecuteAsync(
+            settings.RequestsPerMinuteLimit,
+            settings.MaxConcurrency,
+            ct => provider.GenerateJsonAsync(apiKey, settings.FastModel, system, user, 0.0, ct),
+            cancellationToken).ConfigureAwait(false);
+
+        return DeserializeSmartSearchPlan(json);
+    }
+
+    public async Task<SmartSearchAnswerDto> AnswerSmartSearchAsync(
+        SmartSearchAnswerRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var (provider, apiKey, settings) = ResolveActive();
+        var (system, user) = ByokPromptTemplates.BuildSmartSearchAnswer(request);
+        var json = await _rateLimiter.ExecuteAsync(
+            settings.RequestsPerMinuteLimit,
+            settings.MaxConcurrency,
+            ct => provider.GenerateJsonAsync(apiKey, settings.QualityModel, system, user, 0.1, ct),
+            cancellationToken).ConfigureAwait(false);
+
+        return DeserializeSmartSearchAnswer(json);
+    }
+
+    private static SmartSearchPlanDto DeserializeSmartSearchPlan(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("Smart Search plan response was not a JSON object.");
+
+        var from = ReadOptionalString(root, "from");
+        var fromPerson = from is not null && ReadBoolean(root, "fromPerson");
+        var fromRelation = ReadOptionalString(root, "fromRelation");
+        var after = ReadOptionalString(root, "after");
+        var before = ReadOptionalString(root, "before");
+
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("words");
+            writer.WriteStartArray();
+            if (TryGetPropertyIgnoreCase(root, "words", out var words) && words.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in words.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.String)
+                        continue;
+
+                    var word = item.GetString()?.Trim();
+                    if (!string.IsNullOrEmpty(word))
+                        writer.WriteStringValue(word);
+                }
+            }
+            writer.WriteEndArray();
+            writer.WriteString("from", from);
+            writer.WriteBoolean("fromPerson", fromPerson);
+            writer.WriteString("fromRelation", fromRelation);
+            writer.WriteString("after", after);
+            writer.WriteString("before", before);
+            writer.WriteEndObject();
+        }
+
+        return JsonSerializer.Deserialize(buffer.WrittenSpan, GeminiJsonContext.Default.SmartSearchPlanDto)
+            ?? throw new InvalidOperationException("Smart Search plan response was empty.");
+    }
+
+    private static SmartSearchAnswerDto DeserializeSmartSearchAnswer(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("Smart Search answer response was not a JSON object.");
+
+        var found = ReadBoolean(root, "found");
+        var answer = ReadOptionalString(root, "answer") ?? string.Empty;
+
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteBoolean("found", found);
+            writer.WriteString("answer", answer);
+            writer.WritePropertyName("mails");
+            writer.WriteStartArray();
+            if (TryGetPropertyIgnoreCase(root, "mails", out var mails) && mails.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in mails.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                        continue;
+
+                    if (!TryGetPropertyIgnoreCase(item, "index", out var indexElement) ||
+                        indexElement.ValueKind != JsonValueKind.Number ||
+                        !indexElement.TryGetInt32(out var index))
+                        continue;
+
+                    var reason = ReadOptionalString(item, "reason") ?? string.Empty;
+                    writer.WriteStartObject();
+                    writer.WriteNumber("index", index);
+                    writer.WriteString("reason", reason);
+                    writer.WriteEndObject();
+                }
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        return JsonSerializer.Deserialize(buffer.WrittenSpan, GeminiJsonContext.Default.SmartSearchAnswerDto)
+            ?? throw new InvalidOperationException("Smart Search answer response was empty.");
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement root, string propertyName, out JsonElement value)
+    {
+        if (root.TryGetProperty(propertyName, out value))
+            return true;
+
+        foreach (var property in root.EnumerateObject())
+        {
+            if (string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static string? ReadOptionalString(JsonElement root, string propertyName)
+    {
+        if (!TryGetPropertyIgnoreCase(root, propertyName, out var value) || value.ValueKind != JsonValueKind.String)
+            return null;
+
+        var text = value.GetString()?.Trim();
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    private static bool ReadBoolean(JsonElement root, string propertyName)
+        => TryGetPropertyIgnoreCase(root, propertyName, out var value) && value.ValueKind == JsonValueKind.True;
 
     private (IByokAiProvider Provider, string ApiKey, ByokAiSettings Settings) ResolveActive()
     {

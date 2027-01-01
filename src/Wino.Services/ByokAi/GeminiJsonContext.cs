@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Wino.Mail.Api.Contracts.Ai;
 using Wino.Mail.Api.Contracts.Assistant;
 using Wino.Mail.Contracts.Content;
 
@@ -52,4 +53,8 @@ internal sealed record ByokRewritePayload(string? Html);
 [JsonSerializable(typeof(AssistantReading))]
 [JsonSerializable(typeof(AssistantComposeRequest))]
 [JsonSerializable(typeof(AssistantComposeResult))]
+[JsonSerializable(typeof(SmartSearchPlanRequest))]
+[JsonSerializable(typeof(SmartSearchPlanDto))]
+[JsonSerializable(typeof(SmartSearchAnswerRequest))]
+[JsonSerializable(typeof(SmartSearchAnswerDto))]
 internal sealed partial class GeminiJsonContext : JsonSerializerContext;

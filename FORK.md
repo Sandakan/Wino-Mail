@@ -25,7 +25,7 @@ Unlocks Pro, unlimited mail accounts, and Local AI / Magika without requiring a 
 
 ### 2. Standalone BYOK AI Layer (Google Gemini)
 
-Provides summaries, translations, draft rewrites, Mail Flow / Daily Briefing, and text-only Wino Assistant using the user's own API key (stored locally via `ISecureItemStore`, never synced).
+Provides summaries, translations, draft rewrites, Mail Flow / Daily Briefing, Smart Search (Plan + Answer), and text-only Wino Assistant using the user's own API key (stored locally via `ISecureItemStore`, never synced).
 
 **New fork files:**
 - `src/Wino.Core.Domain/Enums/ByokAiProviderType.cs`
@@ -47,6 +47,7 @@ Provides summaries, translations, draft rewrites, Mail Flow / Daily Briefing, an
 - `src/Wino.Services/ServicesContainerSetup.cs` — registers `ByokRateLimiter`, `GeminiAiProvider`, and `IByokAiService`
 - `src/Wino.Services/WinoAccountIntelligenceSnapshotService.cs` — returns synthetic active entitlement when BYOK is configured
 - `src/Wino.Services/WinoIntelligenceCoordinator.cs` — routes summarize/translate/rewrite through `IByokAiService` when configured
+- `src/Wino.Services/SmartSearch/SmartSearchService.cs` — routes Smart Search planning (fast model) and answering (quality model) through `IByokAiService` when configured, surfacing actual provider error messages
 - `src/Wino.Services/Briefing/BriefingOpenItemsService.cs` — BYOK routing for Daily Briefing
 - `src/Wino.Services/Briefing/MailFlowClient.cs` — BYOK routing and rate-limit handling for Mail Flow
 - `src/Wino.Services/IntelligenceSetupService.cs` — skips cloud quota estimate when BYOK is configured
@@ -121,7 +122,7 @@ Check if the upstream repo https://github.com/bkaankose/Wino-Mail.git has a new 
 5. Merge `refs/tags/$TAG` into `main` (`git merge --no-ff "refs/tags/$TAG"`). (If already an ancestor and no new commits exist, continue to step 8.)
 6. If there are merge conflicts, read `FORK.md` first and resolve conflicts carefully while **preserving all fork changes**:
    - Payment & Pro/Local AI unlock (`WinoBillingService.cs`, `AccountManagementPageViewModelBase.cs`, `WinoAccountManagementPageViewModel.cs`)
-   - Standalone Gemini BYOK AI layer (`src/Wino.Services/ByokAi/`, domain contracts/models/messages/preferences/en_US strings, and minimal hooks in `WinoAccountIntelligenceSnapshotService`, `WinoIntelligenceCoordinator`, `BriefingOpenItemsService`, `MailFlowClient`, `IntelligenceSetupService`, `AssistantReadingClient`, `AssistantCommandService`, `ServicesContainerSetup`)
+   - Standalone Gemini BYOK AI layer (`src/Wino.Services/ByokAi/`, domain contracts/models/messages/preferences/en_US strings, and minimal hooks in `WinoAccountIntelligenceSnapshotService`, `WinoIntelligenceCoordinator`, `SmartSearchService`, `BriefingOpenItemsService`, `MailFlowClient`, `IntelligenceSetupService`, `AssistantReadingClient`, `AssistantCommandService`, `ServicesContainerSetup`)
    - WinUI BYOK Settings UI & Wino Intelligence link (`src/Wino.Mail.ViewModels/Ai/ByokAiSettingsViewModel.cs`, `AiFeaturesPageViewModel.cs`, `WinoViewModelRegistration.cs`, `WinoAccountManagementPageViewModel.cs`, `SettingsSearchEntry.cs`, `AiFeaturesPage.xaml`, `WinoIntelligencePage.xaml`, `WinRTExposedTypes.cs`, `VoiceBubbleController.cs`)
    - Windows CI/release workflow, installer, and fork docs (`.github/workflows/windows-build-release.yml`, `scripts/release/windows/Install-WinoMail.ps1`, `scripts/release/windows/INSTALL.md`, `FORK.md`, `SkipNotificationHostPublish` / `SkipWidgetHostPublish` in `Wino.Mail.WinUI.csproj`)
    Take upstream improvements everywhere else (including keeping `AppPreferencesPage.xaml` and `AppPreferencesPageViewModel.cs` aligned with upstream). Do not introduce null-forgiving operators (`!`), warning suppressions, or reflection JSON.

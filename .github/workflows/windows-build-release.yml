@@ -404,7 +404,7 @@ jobs:
             "Wino Mail Fork Windows x64 Release ($version)",
             "",
             "- Unlocked Unlimited Accounts, Pro, and Local AI / Magika",
-            "- Standalone BYOK AI (Google Gemini) for Summarize, Translate, Draft Rewrite, Mail Flow / Daily Briefing, and text-only Wino Assistant",
+            "- Standalone BYOK AI (Google Gemini) for Summarize, Translate, Draft Rewrite, Mail Flow / Daily Briefing, Smart Search (Plan + Answer), and text-only Wino Assistant",
             "- Automatic updates configured via this repository's ``WinoMail.appinstaller`` feed (activates once published as Latest)",
             "",
             "### Installation",
@@ -412,6 +412,13 @@ jobs:
             "",
             "Quick summary: download and extract ``WinoMail-$version-x64.zip``, import ``WinoMail-Fork.cer`` into **Local Machine → Trusted People**, then double-click ``WinoMail.appinstaller`` (or ``WinoMail-$version-x64.msix``). You can also optionally run ``Install-WinoMail.ps1`` in PowerShell."
           )
+          if ($version -match '^(\d+\.\d+\.\d+)\.(\d+)$' -and [int]$Matches[2] -gt 0) {
+            $baseVersion = "$($Matches[1]).0"
+            $notes = @(
+              "> **Fork fix release:** Patch update on top of upstream ``v$baseVersion`` with fork-specific fixes and improvements (version bumped so App Installer auto-update detects it).",
+              ""
+            ) + $notes
+          }
           if (-not $persistent) {
             $notes += ""
             $notes += "> **Note:** Signed with an ephemeral self-signed certificate because ``WINO_SIGNING_CERT_BASE64`` / ``WINO_SIGNING_CERT_PASSWORD`` secrets are not configured. Re-import ``WinoMail-Fork.cer`` (or re-run ``Install-WinoMail.ps1``) when upgrading across ephemeral certificates, or configure persistent secrets for silent auto-updates."

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using Wino.Mail.Api.Contracts.Ai;
 using Wino.Mail.Api.Contracts.Assistant;
 using Wino.Mail.Contracts.Content;
 using Wino.Mail.Contracts.Flow;
@@ -136,6 +137,10 @@ internal static class ByokPromptTemplates
             Allowed refusal "reason": [{{refusalReasons}}]
             Allowed rule fields: [{{ruleFields}}], ops: [{{ruleOps}}], actions: [{{ruleActions}}]
 
+            Smart Search rule:
+            - When input "smartSearch" is true and the user asks a question whose answer is inside their mail (for example, "How much was my car insurance?" or "What did Alice say about the trip?"), emit a "{{AssistantActions.SearchMail}}" step with "args": [{"name": "{{AssistantArgs.Question}}", "value": "<standalone question in the user's words>"}] (resolve any follow-up from "previous" into a standalone question).
+            - When input "smartSearch" is false or missing, do not use the "{{AssistantArgs.Question}}" argument.
+
             Allowed actions (max {{AssistantReading.MaxSteps}} steps):
             {{actionsBuilder}}
             JSON shape:
@@ -165,6 +170,42 @@ internal static class ByokPromptTemplates
             {"text":"<draft body text>","subject":"<subject line or null>"}
             """;
         var body = JsonSerializer.Serialize(request, GeminiJsonContext.Default.AssistantComposeRequest);
+        return (system, body);
+    }
+
+    public static (string SystemInstruction, string UserPrompt) BuildSmartSearchPlan(SmartSearchPlanRequest request)
+    {
+        var system = """
+            You are Wino Mail's Smart Search planner. Convert the user's mail question into a search plan for a local full-text mail index.
+            Use the supplied "today" date ("yyyy-MM-dd") to resolve relative dates, and include helpful search terms across the supplied "languages" when relevant.
+            Return ONLY valid JSON with this exact shape and no extra properties:
+            {"words":["keyword1","keyword2"],"from":null,"fromPerson":false,"fromRelation":null,"after":null,"before":null}
+
+            Rules:
+            - "words": array of concise, high-signal search words (nouns, topics, brands, identifiers; no stop words; empty array if the question only filters by sender/date).
+            - "from": sender name if the question asks what a specific person or sender wrote/sent, otherwise null.
+            - "fromPerson": true only when "from" names a person (for example, "Alice" or "my dad"); false for companies/services or when "from" is null.
+            - "fromRelation": normalized relationship word (for example, "dad", "mom", "wife", "boss") when the question refers to someone by relationship rather than proper name, otherwise null.
+            - "after" and "before": optional "yyyy-MM-dd" date bounds only when the question specifies a time range, otherwise null.
+            """;
+        var body = JsonSerializer.Serialize(request, GeminiJsonContext.Default.SmartSearchPlanRequest);
+        return (system, body);
+    }
+
+    public static (string SystemInstruction, string UserPrompt) BuildSmartSearchAnswer(SmartSearchAnswerRequest request)
+    {
+        var system = """
+            You are Wino Mail's Smart Search assistant. Answer the user's "question" using ONLY the supplied "mails" array (0-based index matching array position) and "today" as the reference date.
+            Return ONLY valid JSON with this exact shape and no extra properties:
+            {"found":true,"answer":"<concise answer in the question's language>","mails":[{"index":0,"reason":"<brief fact from this mail supporting the answer>"}]}
+
+            Rules:
+            - Do not invent facts, amounts, dates, or names that are not present in the supplied emails.
+            - Write "answer" in the same language as "question" in 1 to 4 concise sentences.
+            - If none of the emails answer the question, return {"found":false,"answer":"","mails":[]}.
+            - Include only email indices (0 to mails.length - 1) that directly support the answer, most useful first, each with a short one-line "reason" in the question's language.
+            """;
+        var body = JsonSerializer.Serialize(request, GeminiJsonContext.Default.SmartSearchAnswerRequest);
         return (system, body);
     }
 }

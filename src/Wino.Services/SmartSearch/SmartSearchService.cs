@@ -35,7 +35,8 @@ public sealed partial class SmartSearchService(
     IMimeBackfillService? backfill = null,
     IMainDatabaseMailReader? mainDatabase = null,
     IAccountService? accounts = null,
-    IAgentRuntimeHost? memory = null) : ISmartSearchService
+    IAgentRuntimeHost? memory = null,
+    IByokAiService? byokAi = null) : ISmartSearchService
 {
     private const int MaxHits = 50;
     private const int MailsWithTwoParts = 6;
@@ -98,9 +99,10 @@ public sealed partial class SmartSearchService(
         var plan = request.People is not null && _lastPlan is { } last && last.Question == question && last.Today == today ? last.Plan : null;
         if (plan is null)
         {
-            var planned = await profile
-                .PlanSmartSearchAsync(new SmartSearchPlanRequest(question, today, await LanguagesAsync(accountIds, cancellationToken).ConfigureAwait(false)), cancellationToken)
-                .ConfigureAwait(false);
+            var planRequest = new SmartSearchPlanRequest(question, today, await LanguagesAsync(accountIds, cancellationToken).ConfigureAwait(false));
+            var planned = byokAi?.IsConfigured == true
+                ? await CallByokAsync(token => byokAi.PlanSmartSearchAsync(planRequest, token), cancellationToken).ConfigureAwait(false)
+                : await profile.PlanSmartSearchAsync(planRequest, cancellationToken).ConfigureAwait(false);
             if (!planned.IsSuccess || planned.Result is null)
                 return Failure(planned.ErrorCode, isMailMissing, cancellationToken);
 
@@ -141,9 +143,10 @@ public sealed partial class SmartSearchService(
         if (candidates.Count == 0)
             return SmartSearchResult.Of(SmartSearchStatus.NotFound, isMailMissing) with { People = chosenPeople };
 
-        var answered = await profile
-            .AnswerSmartSearchAsync(new SmartSearchAnswerRequest(question, today, candidates.Select(static item => item.Mail).ToList()), cancellationToken)
-            .ConfigureAwait(false);
+        var answerRequest = new SmartSearchAnswerRequest(question, today, candidates.Select(static item => item.Mail).ToList());
+        var answered = byokAi?.IsConfigured == true
+            ? await CallByokAsync(token => byokAi.AnswerSmartSearchAsync(answerRequest, token), cancellationToken).ConfigureAwait(false)
+            : await profile.AnswerSmartSearchAsync(answerRequest, cancellationToken).ConfigureAwait(false);
         if (!answered.IsSuccess || answered.Result is not { } answer)
             return Failure(answered.ErrorCode, isMailMissing, cancellationToken);
 
@@ -292,6 +295,24 @@ public sealed partial class SmartSearchService(
                 }
             }).ConfigureAwait(false);
         return counts;
+    }
+
+    private static async Task<ApiEnvelope<T>> CallByokAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return ApiEnvelope<T>.Success(await action(cancellationToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error(ex, "BYOK Smart Search request failed.");
+            var message = string.IsNullOrWhiteSpace(ex.Message) ? ApiErrorCodes.AiProviderUnavailable : ex.Message;
+            return ApiEnvelope<T>.Failure(message);
+        }
     }
 
     private static SmartSearchResult Failure(string? errorCode, bool isMailMissing, CancellationToken cancellationToken)

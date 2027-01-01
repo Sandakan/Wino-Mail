@@ -35,4 +35,8 @@ public interface IByokAiService
     Task<AssistantReading> ReadAssistantCommandAsync(AssistantReadRequest request, CancellationToken cancellationToken = default);
 
     Task<AssistantComposeResult> ComposeAssistantAsync(AssistantComposeRequest request, CancellationToken cancellationToken = default);
+
+    Task<SmartSearchPlanDto> PlanSmartSearchAsync(SmartSearchPlanRequest request, CancellationToken cancellationToken = default);
+
+    Task<SmartSearchAnswerDto> AnswerSmartSearchAsync(SmartSearchAnswerRequest request, CancellationToken cancellationToken = default);
 }
