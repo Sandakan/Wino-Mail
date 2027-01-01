@@ -132,7 +132,7 @@ public static class SettingsNavigationInfoProvider
                 Translator.AiFeatures_Title,
                 Translator.AiFeatures_Description,
                 WinoIconGlyph.Chip,
-                searchKeywords: string.Join(";", Translator.OnDeviceAi_Title, Translator.OnDeviceAi_SearchKeywords, Translator.McpServer_SearchKeywords)),
+                searchKeywords: string.Join(";", Translator.OnDeviceAi_Title, Translator.OnDeviceAi_SearchKeywords, Translator.McpServer_SearchKeywords, Translator.SettingsAppPreferences_ByokAi_SearchKeywords)),
             new(WinoPage.CommandPaletteSettingsPage,
                 Translator.CommandPaletteSettings_Title,
                 Translator.CommandPaletteSettings_Description,
@@ -451,7 +451,14 @@ public static class SettingsNavigationInfoProvider
                 searchKeywords: Translator.McpServer_SearchKeywords,
                 id: SettingsSearchIds.Setting(nameof(Interfaces.IMcpServerSettings)),
                 kind: SettingsSearchEntryKind.Page,
-                availability: PlatformSetting.McpServer)
+                availability: PlatformSetting.McpServer),
+            new(WinoPage.AiFeaturesPage,
+                Translator.SettingsAppPreferences_ByokAi_Title,
+                Translator.SettingsAppPreferences_ByokAi_Description,
+                WinoIconGlyph.Key,
+                searchKeywords: Translator.SettingsAppPreferences_ByokAi_SearchKeywords,
+                id: SettingsSearchIds.Setting(nameof(Interfaces.IByokAiService)),
+                kind: SettingsSearchEntryKind.Page)
         ];
     }
 

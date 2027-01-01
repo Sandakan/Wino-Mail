@@ -187,6 +187,8 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
 
     public bool IsVoiceControlAvailable => _platformCapabilities.VoiceControl;
 
+    public bool IsByokAiAvailable => _byokAi is not null;
+
     public bool HasNoIntelligenceAccess => !HasIntelligenceAccess;
 
     public bool ShowVoiceCommandsCard => HasIntelligenceAccess && IsVoiceControlAvailable;
@@ -970,6 +972,10 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
     [RelayCommand]
     private void OpenIntelligencePage()
         => Messenger.Send(new SettingsRootNavigationRequested(WinoPage.WinoIntelligencePage));
+
+    [RelayCommand]
+    private void OpenByokAiSettings()
+        => Messenger.Send(new SettingsRootNavigationRequested(WinoPage.AiFeaturesPage));
 
     [RelayCommand]
     private void OpenVoiceControl()

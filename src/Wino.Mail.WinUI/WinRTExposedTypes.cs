@@ -323,5 +323,6 @@ using WinRT;
 [assembly: GeneratedWinRTExposedExternalType(typeof(ObservableCollection<Wino.Core.Domain.Models.Mcp.McpApprovalWarning>))]
 
 // BYOK AI settings.
+[assembly: GeneratedWinRTExposedExternalType(typeof(Wino.Mail.ViewModels.Ai.ByokAiSettingsViewModel))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(Wino.Core.Domain.Models.Ai.ByokAiProviderOption))]
 [assembly: GeneratedWinRTExposedExternalType(typeof(List<Wino.Core.Domain.Models.Ai.ByokAiProviderOption>))]

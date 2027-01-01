@@ -1,4 +1,4 @@
-﻿<viewsAbstract:WinoIntelligencePageAbstract
+<viewsAbstract:WinoIntelligencePageAbstract
     x:Class="Wino.Mail.WinUI.Views.Settings.WinoIntelligencePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -198,6 +198,18 @@
                         </StackPanel>
                     </Border>
 
+                    <coreControls:WinoSettingsCard
+                        AutomationProperties.AutomationId="WinoIntelligenceOfferByokLinkCard"
+                        Command="{x:Bind ViewModel.OpenByokAiSettingsCommand}"
+                        Description="{x:Bind domain:Translator.WinoIntelligence_ByokLink_Description, Mode=OneTime}"
+                        Header="{x:Bind domain:Translator.WinoIntelligence_ByokLink_Title, Mode=OneTime}"
+                        IsClickEnabled="True"
+                        Visibility="{x:Bind ViewModel.IsByokAiAvailable, Mode=OneTime}">
+                        <controls:SettingsCard.HeaderIcon>
+                            <coreControls:WinoFontIcon Icon="Key" />
+                        </controls:SettingsCard.HeaderIcon>
+                    </coreControls:WinoSettingsCard>
+
                     <TextBlock
                         Margin="1,20,0,4"
                         AutomationProperties.HeadingLevel="Level3"
@@ -326,6 +338,18 @@
                         AutomationProperties.HeadingLevel="Level3"
                         Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
                         Text="{x:Bind domain:Translator.WinoIntelligence_Features_Header, Mode=OneTime}" />
+
+                    <coreControls:WinoSettingsCard
+                        AutomationProperties.AutomationId="WinoIntelligenceSubscribedByokLinkCard"
+                        Command="{x:Bind ViewModel.OpenByokAiSettingsCommand}"
+                        Description="{x:Bind domain:Translator.WinoIntelligence_ByokLink_Description, Mode=OneTime}"
+                        Header="{x:Bind domain:Translator.WinoIntelligence_ByokLink_Title, Mode=OneTime}"
+                        IsClickEnabled="True"
+                        Visibility="{x:Bind ViewModel.IsByokAiAvailable, Mode=OneTime}">
+                        <controls:SettingsCard.HeaderIcon>
+                            <coreControls:WinoFontIcon Icon="Key" />
+                        </controls:SettingsCard.HeaderIcon>
+                    </coreControls:WinoSettingsCard>
 
                     <coreControls:WinoSettingsCard
                         x:Name="VoiceCommandsCard"

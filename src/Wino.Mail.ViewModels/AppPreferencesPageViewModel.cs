@@ -7,7 +7,6 @@ using CommunityToolkit.Mvvm.Input;
 using Wino.Core.Domain;
 using Wino.Core.Domain.Enums;
 using Wino.Core.Domain.Interfaces;
-using Wino.Core.Domain.Models.Ai;
 using Wino.Core.Domain.Models.Settings;
 using Wino.Core.Domain.Models.Navigation;
 using Wino.Core.Domain.Models.Translations;
@@ -26,7 +25,6 @@ public partial class AppPreferencesPageViewModel : MailBaseViewModel
     private readonly IStartupIntegrationService _startupIntegrationService;
     public IPlatformCapabilities PlatformCapabilities { get; }
     private readonly ITranslationService _translationService;
-    private readonly IByokAiService? _byokAiService;
 
     private bool _isLanguageInitialized;
     private string _selectedCloseBehaviorMode;
@@ -37,15 +35,13 @@ public partial class AppPreferencesPageViewModel : MailBaseViewModel
         IPreferencesService preferencesService,
         IStartupIntegrationService startupIntegrationService,
         IPlatformCapabilities platformCapabilities,
-        ITranslationService translationService,
-        IByokAiService? byokAiService = null) : base(messenger)
+        ITranslationService translationService) : base(messenger)
     {
         _dialogService = dialogService;
         PreferencesService = preferencesService;
         _startupIntegrationService = startupIntegrationService;
         PlatformCapabilities = platformCapabilities;
         _translationService = translationService;
-        _byokAiService = byokAiService;
 
         CloseBehaviorModes =
         [
@@ -57,55 +53,9 @@ public partial class AppPreferencesPageViewModel : MailBaseViewModel
         _selectedCloseBehaviorMode = PlatformCapabilities.Tray
             ? CloseBehaviorModes[(int)PreferencesService.AppCloseBehavior]
             : CloseBehaviorModes[(int)AppCloseBehavior.Terminate];
-
-        AvailableByokProviders =
-        [
-            new ByokAiProviderOption(ByokAiProviderType.Gemini, "Google Gemini")
-        ];
-        SelectedByokProvider = AvailableByokProviders[0];
     }
 
     public IPreferencesService PreferencesService { get; }
-
-    public bool IsByokAiAvailable => _byokAiService is not null;
-
-    [ObservableProperty]
-    public partial bool IsByokAiEnabled { get; set; }
-
-    [ObservableProperty]
-    public partial List<ByokAiProviderOption> AvailableByokProviders { get; set; }
-
-    [ObservableProperty]
-    public partial ByokAiProviderOption SelectedByokProvider { get; set; }
-
-    [ObservableProperty]
-    public partial string ByokApiKey { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    public partial string ByokFastModel { get; set; } = ByokAiConstants.DefaultFastModel;
-
-    [ObservableProperty]
-    public partial string ByokQualityModel { get; set; } = ByokAiConstants.DefaultQualityModel;
-
-    [ObservableProperty]
-    public partial double ByokRequestsPerMinuteLimit { get; set; } = ByokAiConstants.DefaultRequestsPerMinuteLimit;
-
-    [ObservableProperty]
-    public partial double ByokMaxConcurrency { get; set; } = ByokAiConstants.DefaultMaxConcurrency;
-
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(SaveByokSettingsCommand))]
-    [NotifyCanExecuteChangedFor(nameof(TestByokConnectionCommand))]
-    public partial bool IsByokBusy { get; set; }
-
-    [ObservableProperty]
-    public partial string ByokStatusMessage { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    public partial bool IsByokStatusSuccess { get; set; }
-
-    [ObservableProperty]
-    public partial bool IsByokStatusError { get; set; }
 
     public bool IsLaunchAtSignInAvailable => SettingAvailability.IsAvailable(PlatformSetting.LaunchAtSignIn, PlatformCapabilities);
     public bool IsCloseBehaviorAvailable => SettingAvailability.IsAvailable(PlatformSetting.CloseBehavior, PlatformCapabilities);
@@ -162,9 +112,6 @@ public partial class AppPreferencesPageViewModel : MailBaseViewModel
             ? await _startupIntegrationService.GetCurrentBehaviorAsync()
             : StartupBehaviorResult.Unavailable;
 
-        var byokSettings = _byokAiService?.GetSettings();
-        var byokApiKey = _byokAiService is null ? string.Empty : (await _byokAiService.GetApiKeyAsync() ?? string.Empty);
-
         await ExecuteUIThread(() =>
         {
             AvailableLanguages = availableLanguages;
@@ -173,17 +120,6 @@ public partial class AppPreferencesPageViewModel : MailBaseViewModel
             _isLanguageInitialized = true;
 
             StartupBehaviorResult = startupBehaviorResult;
-
-            if (byokSettings is not null)
-            {
-                IsByokAiEnabled = byokSettings.IsEnabled;
-                SelectedByokProvider = AvailableByokProviders.Find(p => p.Provider == byokSettings.Provider) ?? AvailableByokProviders[0];
-                ByokApiKey = byokApiKey;
-                ByokFastModel = byokSettings.FastModel;
-                ByokQualityModel = byokSettings.QualityModel;
-                ByokRequestsPerMinuteLimit = byokSettings.RequestsPerMinuteLimit;
-                ByokMaxConcurrency = byokSettings.MaxConcurrency;
-            }
         });
     }
 
@@ -262,122 +198,6 @@ public partial class AppPreferencesPageViewModel : MailBaseViewModel
         else
         {
             _dialogService.InfoBarMessage(Translator.GeneralTitle_Error, Translator.SettingsAppPreferences_StartupBehavior_FatalError, InfoBarMessageType.Error);
-        }
-    }
-
-    private bool CanRunByokAction() => _byokAiService is not null && !IsByokBusy;
-
-    [RelayCommand(CanExecute = nameof(CanRunByokAction))]
-    private async Task SaveByokSettingsAsync()
-    {
-        if (_byokAiService is null)
-            return;
-
-        var provider = SelectedByokProvider?.Provider ?? ByokAiProviderType.Gemini;
-        var fastModel = string.IsNullOrWhiteSpace(ByokFastModel) ? ByokAiConstants.DefaultFastModel : ByokFastModel.Trim();
-        var qualityModel = string.IsNullOrWhiteSpace(ByokQualityModel) ? ByokAiConstants.DefaultQualityModel : ByokQualityModel.Trim();
-        var rpm = double.IsNaN(ByokRequestsPerMinuteLimit)
-            ? ByokAiConstants.DefaultRequestsPerMinuteLimit
-            : Math.Clamp((int)Math.Round(ByokRequestsPerMinuteLimit), ByokAiConstants.MinRequestsPerMinuteLimit, ByokAiConstants.MaxRequestsPerMinuteLimit);
-        var concurrency = double.IsNaN(ByokMaxConcurrency)
-            ? ByokAiConstants.DefaultMaxConcurrency
-            : Math.Clamp((int)Math.Round(ByokMaxConcurrency), ByokAiConstants.MinMaxConcurrency, ByokAiConstants.MaxMaxConcurrency);
-
-        await ExecuteUIThread(() =>
-        {
-            IsByokBusy = true;
-            IsByokStatusSuccess = false;
-            IsByokStatusError = false;
-            ByokStatusMessage = string.Empty;
-        });
-
-        try
-        {
-            var settings = new ByokAiSettings(IsByokAiEnabled, provider, fastModel, qualityModel, rpm, concurrency);
-            await _byokAiService.SaveSettingsAsync(settings, ByokApiKey).ConfigureAwait(false);
-            await ExecuteUIThread(() =>
-            {
-                ByokFastModel = fastModel;
-                ByokQualityModel = qualityModel;
-                ByokRequestsPerMinuteLimit = rpm;
-                ByokMaxConcurrency = concurrency;
-                ByokStatusMessage = Translator.SettingsAppPreferences_ByokAi_Saved;
-                IsByokStatusSuccess = true;
-            });
-        }
-        catch (Exception ex)
-        {
-            await ExecuteUIThread(() =>
-            {
-                ByokStatusMessage = string.Format(Translator.SettingsAppPreferences_ByokAi_ConnectionFailed, ex.Message);
-                IsByokStatusError = true;
-            });
-        }
-        finally
-        {
-            await ExecuteUIThread(() => IsByokBusy = false);
-        }
-    }
-
-    [RelayCommand(CanExecute = nameof(CanRunByokAction))]
-    private async Task TestByokConnectionAsync()
-    {
-        if (_byokAiService is null)
-            return;
-
-        if (string.IsNullOrWhiteSpace(ByokApiKey))
-        {
-            await ExecuteUIThread(() =>
-            {
-                IsByokStatusSuccess = false;
-                IsByokStatusError = true;
-                ByokStatusMessage = Translator.SettingsAppPreferences_ByokAi_ApiKeyRequired;
-            });
-            return;
-        }
-
-        var providerOption = SelectedByokProvider ?? AvailableByokProviders[0];
-        var model = string.IsNullOrWhiteSpace(ByokFastModel) ? ByokAiConstants.DefaultFastModel : ByokFastModel.Trim();
-
-        await ExecuteUIThread(() =>
-        {
-            IsByokBusy = true;
-            IsByokStatusSuccess = false;
-            IsByokStatusError = false;
-            ByokStatusMessage = Translator.SettingsAppPreferences_ByokAi_Testing;
-        });
-
-        try
-        {
-            var result = await _byokAiService.TestConnectionAsync(providerOption.Provider, ByokApiKey, model).ConfigureAwait(false);
-            await ExecuteUIThread(() =>
-            {
-                if (result.IsSuccess)
-                {
-                    ByokStatusMessage = string.Format(Translator.SettingsAppPreferences_ByokAi_ConnectionSucceeded, providerOption.DisplayName);
-                    IsByokStatusSuccess = true;
-                    IsByokStatusError = false;
-                }
-                else
-                {
-                    ByokStatusMessage = string.Format(Translator.SettingsAppPreferences_ByokAi_ConnectionFailed, result.Message ?? string.Empty);
-                    IsByokStatusSuccess = false;
-                    IsByokStatusError = true;
-                }
-            });
-        }
-        catch (Exception ex)
-        {
-            await ExecuteUIThread(() =>
-            {
-                ByokStatusMessage = string.Format(Translator.SettingsAppPreferences_ByokAi_ConnectionFailed, ex.Message);
-                IsByokStatusSuccess = false;
-                IsByokStatusError = true;
-            });
-        }
-        finally
-        {
-            await ExecuteUIThread(() => IsByokBusy = false);
         }
     }
 }
