@@ -12,9 +12,9 @@ public static class ByokAiConstants
     public const int DefaultRequestsPerMinuteLimit = 10;
     public const int DefaultMaxConcurrency = 2;
     public const int MinRequestsPerMinuteLimit = 1;
-    public const int MaxRequestsPerMinuteLimit = 1000;
+    public const int MaxRequestsPerMinuteLimit = 10000;
     public const int MinMaxConcurrency = 1;
-    public const int MaxMaxConcurrency = 8;
+    public const int MaxMaxConcurrency = 32;
     public const string SecureStoreScope = "byok-ai";
     public const string GeminiApiKeyAccount = "gemini-api-key";
     public const string TextOnlyErrorCode = "BYOK_TEXT_ONLY";

@@ -86,7 +86,7 @@
                     <NumberBox
                         MinWidth="120"
                         AutomationProperties.AutomationId="AiFeaturesByokRpmNumberBox"
-                        Maximum="1000"
+                        Maximum="10000"
                         Minimum="1"
                         SpinButtonPlacementMode="Compact"
                         Value="{x:Bind ViewModel.ByokAi.ByokRequestsPerMinuteLimit, Mode=TwoWay}" />
@@ -99,7 +99,7 @@
                     <NumberBox
                         MinWidth="120"
                         AutomationProperties.AutomationId="AiFeaturesByokConcurrencyNumberBox"
-                        Maximum="8"
+                        Maximum="32"
                         Minimum="1"
                         SpinButtonPlacementMode="Compact"
                         Value="{x:Bind ViewModel.ByokAi.ByokMaxConcurrency, Mode=TwoWay}" />
